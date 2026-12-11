@@ -1,0 +1,186 @@
+{
+  "id": "google-workspace",
+  "name": "Google Workspace",
+  "description": "Safe, account-scoped read-only Google Workspace access through gog.",
+  "version": "0.1.0",
+  "activation": {
+    "onStartup": true
+  },
+  "categories": [
+    "productivity"
+  ],
+  "skills": [
+    "./skills/google-workspace-gog"
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "gogBinary": {
+        "type": "string",
+        "default": "gog"
+      },
+      "gogHome": {
+        "type": "string"
+      },
+      "oauthClient": {
+        "type": "string"
+      },
+      "publicOrigin": {
+        "type": "string",
+        "default": "https://claw.podjetni.si"
+      },
+      "allowedAccounts": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "string"
+        }
+      },
+      "allowedServices": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "string",
+          "enum": [
+            "gmail",
+            "calendar",
+            "chat",
+            "classroom",
+            "drive",
+            "driveactivity",
+            "drivelabels",
+            "docs",
+            "slides",
+            "contacts",
+            "tasks",
+            "sheets",
+            "people",
+            "forms",
+            "sites",
+            "meet",
+            "appscript",
+            "analytics",
+            "searchconsole",
+            "youtube",
+            "photos",
+            "adsense",
+            "ads",
+            "photospicker"
+          ]
+        },
+        "description": "User OAuth services. Admin and Groups are intentionally excluded: they require service-account/domain-wide-delegation setup, not ordinary OAuth."
+      },
+      "timeoutMs": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 120000,
+        "default": 30000
+      },
+      "maxOutputBytes": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 2000000,
+        "default": 500000
+      },
+      "keyringPassword": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Passphrase for the encrypted gog file keyring. Store as an OpenClaw SecretRef."
+      },
+      "adminServices": {
+        "type": "array",
+        "title": "Admin (service account / domain-wide delegation only)",
+        "description": "Not available to user OAuth tools; configure separately with explicit domain-wide delegation.",
+        "items": {
+          "type": "string",
+          "enum": [
+            "admin"
+          ]
+        }
+      },
+      "keepServices": {
+        "type": "array",
+        "title": "Keep (service account / domain-wide delegation only)",
+        "description": "Not available to user OAuth tools; configure separately with explicit domain-wide delegation.",
+        "items": {
+          "type": "string",
+          "enum": [
+            "keep"
+          ]
+        }
+      },
+      "groupsServices": {
+        "type": "array",
+        "title": "Groups (service account / domain-wide delegation only)",
+        "description": "Not available to user OAuth tools; configure separately with explicit domain-wide delegation.",
+        "items": {
+          "type": "string",
+          "enum": [
+            "groups"
+          ]
+        }
+      }
+    }
+  },
+  "compat": {
+    "pluginApi": ">=1.0.0",
+    "minGatewayVersion": "2026.12.1"
+  },
+  "configContracts": {
+    "secretInputs": {
+      "paths": [
+        {
+          "path": "keyringPassword",
+          "expected": "string",
+          "ownerKind": "capability"
+        }
+      ]
+    }
+  },
+  "contracts": {
+    "tools": [
+      "google_workspace_auth_status",
+      "google_workspace_oauth_start",
+      "google_workspace_gmail_search",
+      "google_workspace_calendar_events",
+      "google_workspace_drive_search",
+      "google_workspace_sheets_get",
+      "google_workspace_docs_get",
+      "google_workspace_contacts_search",
+      "google_workspace_people_search",
+      "google_workspace_tasks_list",
+      "google_workspace_meet_get",
+      "google_workspace_drive_activity_query",
+      "google_workspace_chat_list_spaces",
+      "google_workspace_chat_list_messages",
+      "google_workspace_chat_list_thread_messages"
+    ]
+  },
+  "allowedServices": [
+    "gmail",
+    "calendar",
+    "chat",
+    "classroom",
+    "drive",
+    "driveactivity",
+    "drivelabels",
+    "docs",
+    "slides",
+    "contacts",
+    "tasks",
+    "sheets",
+    "people",
+    "forms",
+    "sites",
+    "meet",
+    "appscript",
+    "analytics",
+    "searchconsole",
+    "youtube",
+    "photos",
+    "adsense",
+    "ads",
+    "photospicker"
+  ]
+}

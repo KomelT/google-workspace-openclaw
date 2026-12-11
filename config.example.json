@@ -1,0 +1,38 @@
+{
+  "gogBinary": "gog",
+  "gogHome": "",
+  "oauthClient": "",
+  "publicOrigin": "https://claw.podjetni.si",
+  "allowedAccounts": [
+    "user@example.com"
+  ],
+  "allowedServices": [
+    "gmail",
+    "calendar",
+    "chat",
+    "classroom",
+    "drive",
+    "driveactivity",
+    "drivelabels",
+    "docs",
+    "slides",
+    "contacts",
+    "tasks",
+    "sheets",
+    "people",
+    "forms",
+    "sites",
+    "meet",
+    "appscript",
+    "analytics",
+    "searchconsole",
+    "youtube",
+    "photos",
+    "adsense",
+    "ads",
+    "photospicker"
+  ],
+  "timeoutMs": 30000,
+  "maxOutputBytes": 500000,
+  "keyringPassword": "{$secret:gog-keyring-password}"
+}
