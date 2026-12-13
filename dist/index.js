@@ -69,7 +69,7 @@ export class StateStore {
             }
         } }
 }
-export function run(bin, args, cfg) { const keyringPassword = cfg.keyringPassword ?? getPreparedPluginSecretInput('google-workspace', 'keyringPassword').value; if (!keyringPassword)
+export function run(bin, args, cfg) { const keyringPassword = cfg.keyringPassword ?? getPreparedPluginSecretInput('google-workspace', 'keyringPassword').value ?? process.env.GOG_KEYRING_PASSWORD; if (!keyringPassword)
     return Promise.reject(new Error('keyringPassword is unavailable')); return new Promise(resolve => { let settled = false, out = Buffer.alloc(0), err = Buffer.alloc(0), timedOut = false, overflow = false; let cp; try {
     cp = spawn(bin, args, { env: { ...process.env, GOG_KEYRING_PASSWORD: keyringPassword, ...cfg.gogHome ? { GOG_HOME: cfg.gogHome } : {} }, stdio: ['ignore', 'pipe', 'pipe'] });
 }
