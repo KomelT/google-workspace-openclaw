@@ -1,4 +1,4 @@
-import test from 'node:test'; import assert from 'node:assert/strict'; import {validate,StateStore,readArgv,run} from '../dist/index.js'; import {mkdtemp,writeFile,rm} from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path';
+import test from 'node:test'; import assert from 'node:assert/strict'; import {validate,StateStore,readArgv,writeArgv,run} from '../dist/index.js'; import {mkdtemp,writeFile,rm} from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path';
 test('validates exact callback and https',()=>{assert.equal(validate({keyringPassword:'test-pass',allowedAccounts:['a@example.com'],allowedServices:['gmail']}).publicOrigin,'https://claw.podjetni.si'); assert.throws(()=>validate({publicOrigin:'http://x'}))});
 test('allowlists reject unknown account',()=>assert.throws(()=>validate({allowedAccounts:['bad'],allowedServices:['gmail']})));
 test('allowlists reject unknown service',()=>assert.throws(()=>validate({keyringPassword:'test-pass',allowedAccounts:['a@example.com'],allowedServices:['admin']})));
@@ -9,6 +9,7 @@ test('state rejects malformed',async()=>{const s=new StateStore(await mkdtemp(pa
 test('state concurrent take is single winner',async()=>{const d=await mkdtemp(path.join(os.tmpdir(),'gw-'));const s=new StateStore(d),p={state:'C'.repeat(32),account:'a@example.com',services:['gmail'],redirectUri:'https://x',created:Date.now()};await s.put(p);const r=await Promise.all([s.take(p.state),s.take(p.state)]);assert.equal(r.filter(Boolean).length,1);await rm(d,{recursive:true,force:true})});
 test('auth argv uses status',()=>assert.deepEqual(readArgv.authStatus('a@example.com'),['auth','status','--account','a@example.com','--readonly','--json','--no-input']));
 test('gmail argv bounded wrapped',()=>assert.ok(readArgv.gmailSearch('q','a@example.com').includes('--wrap-untrusted')));
+test('gmail send argv has explicit write flags',()=>assert.deepEqual(writeArgv.gmailSend('to@example.com','Subject','Body','a@example.com','cc@example.com','bcc@example.com'),['gmail','send','--to','to@example.com','--subject','Subject','--body','Body','--cc','cc@example.com','--bcc','bcc@example.com','--account','a@example.com','--json','--no-input']));
 test('calendar argv bounded wrapped',()=>assert.ok(readArgv.calendarEvents('primary','a','b','a@example.com').includes('--max')));
 test('drive argv bounded wrapped',()=>assert.ok(readArgv.driveSearch('q','a@example.com').includes('--wrap-untrusted')));
 test('chat message and thread argv use required space path',()=>{

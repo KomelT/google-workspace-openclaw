@@ -87,6 +87,7 @@ catch {
 else
     err = Buffer.concat([err, d]); }; cp.stdout.on('data', (d) => add('o', d)); cp.stderr.on('data', (d) => add('e', d)); const timer = setTimeout(() => { timedOut = true; cp.kill('SIGKILL'); }, cfg.timeoutMs); cp.on('error', () => finish({ code: null, stdout: '', stderr: '', timedOut: false, overflow: false, spawnError: true })); cp.on('close', (code) => finish({ code, stdout: out.toString(), stderr: err.toString(), timedOut, overflow, spawnError: false })); }); }
 const schema = (properties, required) => ({ type: 'object', additionalProperties: false, properties, required });
+export const writeArgv = { gmailSend: (to, subject, body, account, cc, bcc) => ['gmail', 'send', '--to', to, '--subject', subject, '--body', body, ...(cc ? ['--cc', cc] : []), ...(bcc ? ['--bcc', bcc] : []), '--account', account, '--json', '--no-input'], };
 export const readArgv = {
     authStatus: (account) => ['auth', 'status', '--account', account, '--readonly', '--json', '--no-input'],
     gmailSearch: (query, account) => ['gmail', 'search', query, '--account', account, '--max', '50', '--wrap-untrusted', '--readonly', '--json', '--no-input'],
@@ -104,7 +105,7 @@ export const readArgv = {
     chatThread: (space, thread, account) => ['chat', 'messages', 'list', space, '--thread', thread, '--account', account, '--max', '100', '--wrap-untrusted', '--readonly', '--json', '--no-input'],
 };
 const ok = (x) => jsonResult(x);
-const entry = definePluginEntry({ id: 'google-workspace', name: 'Google Workspace', description: 'Account-scoped read-only Google Workspace through gog.', register(api) {
+const entry = definePluginEntry({ id: 'google-workspace', name: 'Google Workspace', description: 'Account-scoped Google Workspace reads and explicit Gmail send through gog.', register(api) {
         const cfg = validate((api.pluginConfig ?? {}));
         const home = cfg.gogHome ?? process.env.HOME ?? '/tmp';
         const store = new StateStore(home);
@@ -123,7 +124,7 @@ const entry = definePluginEntry({ id: 'google-workspace', name: 'Google Workspac
         catch {
             throw new Error('invalid gog JSON');
         } };
-        const tool = (name, parameters, fn) => api.registerTool({ name, description: 'Read-only Google Workspace operation.', parameters, resultContentSource: 'network', execute: async (_id, p) => ok(await fn(p)) });
+        const tool = (name, parameters, fn, description = 'Read-only Google Workspace operation.') => api.registerTool({ name, description, parameters, resultContentSource: 'network', execute: async (_id, p) => ok(await fn(p)) });
         api.registerHttpRoute({ path: CALLBACK_PATH, auth: 'plugin', match: 'exact', handler: async (req, res) => { const h = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; frame-ancestors 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }; if (req.method !== 'GET') {
                 res.writeHead(405, h);
                 res.end('<h1>Napaka / Error</h1>');
@@ -144,13 +145,15 @@ const entry = definePluginEntry({ id: 'google-workspace', name: 'Google Workspac
                 res.writeHead(400, h);
                 res.end('<h1>Manjka koda / Missing code</h1>');
                 return true;
-            } const u = new URL(p.redirectUri); u.searchParams.set('code', code); u.searchParams.set('state', s); const r = await run(bin, ['auth', 'add', p.account, '--remote', '--step', '2', '--auth-url', u.toString(), ...(p.client ? ['--client', p.client] : []), ...(p.home ? ['--home', p.home] : []), '--services', p.services.join(','), '--readonly', '--no-input', '--json'], cfg); const fail = r.code !== 0 || r.timedOut || r.overflow; res.writeHead(fail ? 502 : 200, h); res.end(fail ? '<h1>Prijava ni uspela / Sign-in failed</h1>' : '<h1>Povezava uspešna / Connected</h1>'); return true; } });
-        tool('google_workspace_oauth_start', schema({ account: { type: 'string' }, services: { type: 'array', items: { type: 'string', enum: [...SERVICES] }, minItems: 1 } }, ['account', 'services']), async (p) => { const a = account(p.account), ss = services(p.services), redirect = cfg.publicOrigin + CALLBACK_PATH; const j = await call(['auth', 'add', a, '--remote', '--step', '1', '--services', ss.join(','), '--redirect-uri', redirect, ...(cfg.oauthClient ? ['--client', cfg.oauthClient] : []), ...(cfg.gogHome ? ['--home', cfg.gogHome] : []), '--readonly', '--no-input', '--json']); const raw = j?.auth_url; if (typeof raw !== 'string')
+            } const u = new URL(p.redirectUri); u.searchParams.set('code', code); u.searchParams.set('state', s); const r = await run(bin, ['auth', 'add', p.account, '--remote', '--step', '2', '--auth-url', u.toString(), ...(p.client ? ['--client', p.client] : []), ...(p.home ? ['--home', p.home] : []), '--services', p.services.join(','), '--no-input', '--json'], cfg); const fail = r.code !== 0 || r.timedOut || r.overflow; res.writeHead(fail ? 502 : 200, h); res.end(fail ? '<h1>Prijava ni uspela / Sign-in failed</h1>' : '<h1>Povezava uspešna / Connected</h1>'); return true; } });
+        tool('google_workspace_oauth_start', schema({ account: { type: 'string' }, services: { type: 'array', items: { type: 'string', enum: [...SERVICES] }, minItems: 1 } }, ['account', 'services']), async (p) => { const a = account(p.account), ss = services(p.services), redirect = cfg.publicOrigin + CALLBACK_PATH; const j = await call(['auth', 'add', a, '--remote', '--step', '1', '--services', ss.join(','), '--redirect-uri', redirect, ...(cfg.oauthClient ? ['--client', cfg.oauthClient] : []), ...(cfg.gogHome ? ['--home', cfg.gogHome] : []), '--no-input', '--json']); const raw = j?.auth_url; if (typeof raw !== 'string')
             throw new Error('OAuth start returned no URL'); const u = new URL(raw); if (u.protocol !== 'https:' || u.hostname !== 'accounts.google.com' || u.pathname !== '/o/oauth2/auth')
             throw new Error('OAuth start returned invalid URL'); const s = u.searchParams.get('state'); if (!s || !STATE.test(s))
             throw new Error('OAuth start returned invalid state'); await store.put({ state: s, account: a, services: ss, redirectUri: redirect, created: Date.now(), client: cfg.oauthClient, home: cfg.gogHome }); return { url: raw, account: a, services: ss }; });
         tool('google_workspace_auth_status', schema({ account: { type: 'string' } }, ['account']), p => call(readArgv.authStatus(account(p.account))));
         tool('google_workspace_gmail_search', schema({ account: { type: 'string' }, query: { type: 'string', minLength: 1 } }, ['account', 'query']), p => call(readArgv.gmailSearch(String(p.query), account(p.account))));
+        tool('google_workspace_gmail_send', schema({ account: { type: 'string' }, to: { type: 'string', minLength: 1, maxLength: 10000 }, subject: { type: 'string', minLength: 1, maxLength: 10000 }, body: { type: 'string', minLength: 1, maxLength: 10000 }, cc: { type: 'string', minLength: 1, maxLength: 10000 }, bcc: { type: 'string', minLength: 1, maxLength: 10000 } }, ['account', 'to', 'subject', 'body']), p => { const bounded = (x, n) => { if (typeof x !== 'string' || !x.trim() || x.length > 10000)
+            throw new Error(n + ' must be a bounded nonempty string'); return x; }; return call(writeArgv.gmailSend(bounded(p.to, 'to'), bounded(p.subject, 'subject'), bounded(p.body, 'body'), account(p.account), p.cc === undefined ? undefined : bounded(p.cc, 'cc'), p.bcc === undefined ? undefined : bounded(p.bcc, 'bcc'))); }, 'Explicit Gmail send; invoke only after a complete preview and explicit user confirmation.');
         tool('google_workspace_calendar_events', schema({ account: { type: 'string' }, calendarId: { type: 'string', minLength: 1 }, from: { type: 'string' }, to: { type: 'string' } }, ['account', 'calendarId', 'from', 'to']), p => call(readArgv.calendarEvents(String(p.calendarId), String(p.from), String(p.to), account(p.account))));
         tool('google_workspace_drive_search', schema({ account: { type: 'string' }, query: { type: 'string', minLength: 1 } }, ['account', 'query']), p => call(readArgv.driveSearch(String(p.query), account(p.account))));
         tool('google_workspace_sheets_get', schema({ account: { type: 'string' }, spreadsheetId: { type: 'string', minLength: 1 }, range: { type: 'string', minLength: 1 } }, ['account', 'spreadsheetId', 'range']), p => call(readArgv.sheetsGet(String(p.spreadsheetId), String(p.range), account(p.account))));

@@ -51,6 +51,9 @@ type Run = {
     spawnError: boolean;
 };
 export declare function run(bin: string, args: string[], cfg: ReturnType<typeof validate>): Promise<Run>;
+export declare const writeArgv: {
+    gmailSend: (to: string, subject: string, body: string, account: string, cc?: string, bcc?: string) => string[];
+};
 export declare const readArgv: {
     authStatus: (account: string) => string[];
     gmailSearch: (query: string, account: string) => string[];
