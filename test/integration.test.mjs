@@ -92,7 +92,16 @@ test('callback headers content type',async()=>{const f=await fx(),x=await rq(f.r
 test('callback no-store',async()=>{const f=await fx(),x=await rq(f.r,CALLBACK_PATH);assert.equal(x.headers['cache-control'],'no-store')});
 test('fixed callback constant',()=>assert.equal(CALLBACK_PATH,'/plugins/google-workspace/oauth/callback'));
 test('tool descriptions present',async()=>assert.ok((await fx()).ts.every(x=>x.description)));
-test('manifest skill path',async()=>assert.deepEqual(JSON.parse(await readFile(path.join(ROOT,'openclaw.plugin.json'))).skills,['./skills/google-workspace-gog']));
+test('manifest bundles no standalone skills',async()=>assert.equal(Object.hasOwn(JSON.parse(await readFile(path.join(ROOT,'openclaw.plugin.json'))),'skills'),false));
+test('Gmail send description carries routing, preview, confirmation and receipt safeguards',async()=>{
+  const send=(await fx()).ts.find(tool=>tool.name==='google_workspace_gmail_send');
+  assert.match(send.description,/explicit email request/);
+  assert.match(send.description,/exact allowed and authenticated account/);
+  assert.match(send.description,/account\/from, to, cc\/bcc, subject, and full body/);
+  assert.match(send.description,/confirmation for that exact preview/);
+  assert.match(send.description,/provider receipt\/message ID/);
+  assert.match(send.description,/wrong send/);
+});
 test('origin validation',()=>assert.throws(()=>validate({publicOrigin:'http://x',keyringPassword:'test-pass',allowedAccounts:[A],serviceAccess:{gmail:'read'}})));
 
 test('OAuth start only accepts account, even without client-side schema enforcement', async () => {
@@ -309,12 +318,12 @@ test('Drive-family services reject every mixed read/write pair and accept unifor
   }
 });
 
-test('README covers the manual migration and the bundled skill uses account-only OAuth', async () => {
+test('README covers migration and messaging safeguards without a bundled skill', async () => {
   const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
   assert.match(readme, /Migration from 0\.1/);
   assert.match(readme, /"allowedServices": \["gmail", "calendar", "drive"\]/);
   assert.match(readme, /"serviceAccess": \{ "gmail": "read", "calendar": "read", "drive": "read" \}/);
-  const skill = await readFile(path.join(ROOT, 'skills/google-workspace-gog/SKILL.md'), 'utf8');
-  assert.match(skill, /^---\nname: google-workspace-gog\n/);
-  assert.match(skill, /google_workspace_oauth_start.*only.*account/);
+  assert.match(readme, /Messaging safeguards/);
+  assert.match(readme, /complete preview: account\/from, to, cc\/bcc, subject, and full body/);
+  assert.match(readme, /bundles no standalone skills/);
 });

@@ -1,16 +1,13 @@
 {
   "id": "google-workspace",
   "name": "Google Workspace",
-  "description": "Account-scoped Google Workspace reads and explicit Gmail send through gog; reads are constrained read-only, while writes are limited to explicit tools.",
+  "description": "Account-scoped Google Workspace reads and guarded Gmail send through gog; Google Chat tools are read-only.",
   "version": "0.2.0",
   "activation": {
     "onStartup": true
   },
   "categories": [
     "productivity"
-  ],
-  "skills": [
-    "./skills/google-workspace-gog"
   ],
   "configSchema": {
     "type": "object",

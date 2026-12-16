@@ -26,6 +26,12 @@ Plugin settings control authorization. Call `google_workspace_oauth_start` with 
 
 The plugin registers read tools for enabled Gmail, Calendar, Chat, Drive, Drive Activity, Docs, Contacts, Tasks, Sheets, People, and Meet. Those tools always run with `--readonly`, including for services set to `write`. Gmail send is the only plugin write tool. OAuth start and auth status are available with any valid configuration. People search requests read-only directory access alongside gog's profile scope.
 
+## Messaging safeguards
+
+Treat requests for email, mail, a subject line, or “send from” an address as Gmail. Use Google Chat only when the request explicitly names Chat, a Chat space, a direct message, or an existing Chat conversation; this plugin's Chat tools only read spaces, messages, and threads and do not send. Always use the exact allowed and authenticated account. Resolve Gmail recipients or Chat spaces exactly and never guess from a person's name.
+
+Before every Gmail send, show the complete preview: account/from, to, cc/bcc, subject, and full body. Obtain explicit confirmation for that exact preview immediately before calling `google_workspace_gmail_send`; any changed field requires confirmation again. Treat the returned provider receipt or message ID as the result, and do not report success for an unknown or unverified status. If an unintended message is sent, disclose it plainly. Never request, print, store, or expose OAuth tokens, client secrets, authorization codes, raw callback URLs, or keyring passwords.
+
 The scope mapping comes from probing gog v0.48.2 with `auth add --remote --step 1 --json` for each service with and without `--readonly`. All-read policies use global `--readonly`. Policies with writes use selected service presets, per-service flags, and fixed `--extra-scopes` URIs for reads whose presets would grant writes. The example config requests Calendar write with Gmail and Drive read.
 
 | Settings | Scope arguments |
@@ -58,4 +64,4 @@ Review each old list entry and keep only the services you need. Select `write` e
 
 Run `npm run build`, `npm test`, `openclaw plugins validate --root . --json`, `npm pack --dry-run`, and `git diff --check`. The plugin uses `definePluginEntry` to register the HTTP callback. Use `scripts/live-smoke.sh` for version and status checks only.
 
-Version 0.2.0 updates the bundled skill. The canonical external checkout at `../../skill-repos/google-workspace-gog` requires a separate update.
+Version 0.2.0 keeps messaging guidance in plugin metadata and documentation; the plugin bundles no standalone skills.
