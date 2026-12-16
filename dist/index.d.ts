@@ -16,6 +16,7 @@ export type Config = {
 type AuthRequest = {
     readonly bin: string;
     readonly argv: readonly string[];
+    readonly client: string;
     readonly redirectUri: string;
     readonly home?: string;
 };
@@ -24,6 +25,7 @@ export type Pending = AuthRequest & {
     readonly created: number;
 };
 export declare function validate(c?: Config): {
+    oauthClient: string;
     allowedAccounts: string[];
     serviceAccess: Readonly<ServiceAccess>;
     oauthServices: readonly ("gmail" | "calendar" | "chat" | "classroom" | "drive" | "driveactivity" | "drivelabels" | "docs" | "slides" | "contacts" | "tasks" | "sheets" | "people" | "forms" | "sites" | "meet" | "appscript" | "analytics" | "searchconsole" | "youtube" | "photos" | "adsense" | "ads" | "photospicker" | "groups" | "keep" | "admin")[];
@@ -33,7 +35,6 @@ export declare function validate(c?: Config): {
     maxOutputBytes: number;
     gogBinary?: string;
     gogHome?: string;
-    oauthClient?: string;
     keyringPassword?: string;
 };
 export declare class StateStore {

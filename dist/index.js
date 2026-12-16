@@ -26,12 +26,16 @@ export function validate(c = {}) {
     if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash || !['', '/'].includes(u.pathname))
         throw new Error('publicOrigin must be an HTTPS origin');
     if (c.keyringPassword !== undefined && (typeof c.keyringPassword !== 'string' || !c.keyringPassword))
-        throw new Error('keyringPassword must be a nonempty string');
+        throw new Error('keyringPassword must be a nonempty string after OpenClaw secret preparation');
+    if (c.oauthClient !== undefined && (typeof c.oauthClient !== 'string' || !c.oauthClient.trim())) {
+        throw new Error('oauthClient must be a nonempty gog client name');
+    }
     if (!Array.isArray(c.allowedAccounts) || !c.allowedAccounts.length || c.allowedAccounts.some(a => typeof a !== 'string' || !EMAIL.test(a)))
         throw new Error('allowedAccounts must be nonempty email list');
     const oauth = validateServiceAccess(c.serviceAccess);
     return {
         ...c,
+        oauthClient: c.oauthClient?.trim() ?? 'default',
         allowedAccounts: [...c.allowedAccounts],
         serviceAccess: oauth.access,
         oauthServices: Object.freeze(oauth.services),
@@ -87,9 +91,25 @@ export class StateStore {
             }
         } }
 }
+const CREDENTIAL_ENV_OVERRIDES = new Set([
+    'GOG_ACCESS_TOKEN', 'GOG_ACCOUNT', 'GOG_CLIENT', 'GOG_AUTH_MODE', 'GOOGLE_APPLICATION_CREDENTIALS',
+    'GOG_HOME', 'GOG_CONFIG_DIR', 'GOG_DATA_DIR', 'GOG_STATE_DIR', 'GOG_CACHE_DIR',
+    'GOG_KEYRING_BACKEND', 'GOG_KEYRING_SERVICE_NAME', 'GOG_KEYRING_NEW_PASSWORD', 'GOG_KEYRING_PASSWORD',
+]);
+function gogEnvironment(home, keyringPassword) {
+    const env = { ...process.env };
+    for (const name of Object.keys(env)) {
+        if (CREDENTIAL_ENV_OVERRIDES.has(name.toUpperCase()))
+            delete env[name];
+    }
+    env.GOG_KEYRING_PASSWORD = keyringPassword;
+    if (home)
+        env.GOG_HOME = home;
+    return env;
+}
 export function run(bin, args, cfg) { const keyringPassword = cfg.keyringPassword ?? getPreparedPluginSecretInput('google-workspace', 'keyringPassword').value ?? process.env.GOG_KEYRING_PASSWORD; if (!keyringPassword)
     return Promise.reject(new Error('keyringPassword is unavailable')); return new Promise(resolve => { let settled = false, out = Buffer.alloc(0), err = Buffer.alloc(0), timedOut = false, overflow = false; let cp; try {
-    cp = spawn(bin, args, { env: { ...process.env, GOG_KEYRING_PASSWORD: keyringPassword, ...cfg.gogHome ? { GOG_HOME: cfg.gogHome } : {} }, stdio: ['ignore', 'pipe', 'pipe'] });
+    cp = spawn(bin, args, { env: gogEnvironment(cfg.gogHome, keyringPassword), stdio: ['ignore', 'pipe', 'pipe'] });
 }
 catch {
     resolve({ code: null, stdout: '', stderr: '', timedOut: false, overflow: false, spawnError: true });
@@ -153,8 +173,9 @@ const entry = definePluginEntry({
                 throw new Error('invalid gog JSON');
             }
         };
-        const call = async (args) => parseResult(await run(bin, args, cfg));
-        const runAuth = (request, stepArgs) => run(request.bin, [...request.argv, ...stepArgs], { ...cfg, gogHome: request.home });
+        const runGog = (binary, args, client, gogHome) => run(binary, ['--client', client, ...args], { ...cfg, gogHome });
+        const call = async (args) => parseResult(await runGog(bin, args, cfg.oauthClient, home));
+        const runAuth = (request, stepArgs) => runGog(request.bin, [...request.argv, ...stepArgs], request.client, request.home);
         const tool = (name, parameters, fn, description = 'Read-only Google Workspace operation.') => api.registerTool({
             name, description, parameters, resultContentSource: 'network',
             execute: async (_id, p) => ok(await fn(p)),
@@ -185,8 +206,8 @@ const entry = definePluginEntry({
                     return reply(400, 'Neveljavna povezava / Invalid link');
                 try {
                     const p = await store.take(state);
-                    // Pre-0.2.0 pending requests lack an argv snapshot and must start again.
-                    if (!p || !Array.isArray(p.argv))
+                    // Earlier requests may contain a mixed Drive grant or lack an explicit client.
+                    if (!p || !Array.isArray(p.argv) || !p.client)
                         return reply(400, 'Povezava je potekla / Link expired');
                     if (q.get('error'))
                         return reply(400, 'Prijava preklicana / Sign-in cancelled');
@@ -214,11 +235,10 @@ const entry = definePluginEntry({
             const a = account(p.account);
             const redirectUri = cfg.publicOrigin + CALLBACK_PATH;
             const request = {
-                bin, home, redirectUri,
+                bin, home, client: cfg.oauthClient, redirectUri,
                 argv: [
                     'auth', 'add', a, '--remote', ...cfg.scopeArgv, '--redirect-uri', redirectUri,
-                    ...(cfg.oauthClient ? ['--client', cfg.oauthClient] : []),
-                    ...(home ? ['--home', home] : []), '--no-input', '--json',
+                    '--no-input', '--json',
                 ],
             };
             const j = parseResult(await runAuth(request, ['--step', '1']));

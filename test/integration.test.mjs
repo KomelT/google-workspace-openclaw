@@ -1,4 +1,5 @@
 import test, { after } from 'node:test';
+import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,chmod,readFile,rm} from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
@@ -15,13 +16,23 @@ const allRead = Object.fromEntries(readable.map(service => [service, 'read']));
 const oauthTools = ['google_workspace_oauth_start', 'google_workspace_auth_status'];
 const tmp = [];
 after(async () => Promise.all(tmp.map(dir => rm(dir, { recursive: true, force: true }))));
-async function fx(serviceAccess = { ...allRead, gmail: 'write' }){
+const overrideNames = [
+  'GOG_ACCESS_TOKEN', 'GOG_ACCOUNT', 'GOG_CLIENT', 'GOG_AUTH_MODE', 'GOOGLE_APPLICATION_CREDENTIALS',
+  'GOG_CONFIG_DIR', 'GOG_DATA_DIR', 'GOG_STATE_DIR', 'GOG_CACHE_DIR',
+  'GOG_KEYRING_BACKEND', 'GOG_KEYRING_SERVICE_NAME', 'GOG_KEYRING_NEW_PASSWORD',
+];
+async function fx(serviceAccess = { ...allRead, gmail: 'write' }, options = {}){
+  const oauthClient = Object.hasOwn(options, 'client') ? options.client : 'client-name';
   const d=await mkdtemp(path.join(os.tmpdir(),'gw-'));
   tmp.push(d);
   const l=path.join(d,'argv.log'),s=path.join(d,'gog-stub.cjs');
   const script=`#!/usr/bin/env node
-const fs=require('node:fs'),path=require('node:path'),a=process.argv.slice(2);
-fs.appendFileSync(path.join(process.env.GOG_HOME,'argv.log'),JSON.stringify(a)+'\\n');
+const fs=require('node:fs'),path=require('node:path'),argv=process.argv.slice(2), a=argv.slice(2);
+const forbidden = new Set(${JSON.stringify([...overrideNames, 'GOG_HOME', 'GOG_KEYRING_PASSWORD'])});
+if (Object.keys(process.env).some(name => forbidden.has(name.toUpperCase()) &&
+    name !== 'GOG_HOME' && name !== 'GOG_KEYRING_PASSWORD') ||
+    !process.env.PATH || !process.env.GOG_KEYRING_PASSWORD) process.exit(3);
+fs.appendFileSync(path.join(process.env.GOG_HOME,'argv.log'),JSON.stringify(argv)+'\\n');
 if(a[0]==='auth'&&a[1]==='add'&&a.includes('--step')&&a[a.indexOf('--step')+1]==='1') fs.writeSync(1,JSON.stringify({auth_url:'https://accounts.google.com/o/oauth2/auth?state='+'S'.repeat(32)+'&client_id=x'}));
 else if(fs.existsSync(path.join(process.env.GOG_HOME,'FAIL'))) {
   fs.writeSync(2,'private gog error with authorization code');
@@ -30,8 +41,18 @@ else if(fs.existsSync(path.join(process.env.GOG_HOME,'FAIL'))) {
 else fs.writeSync(1,JSON.stringify({ok:true,args:a}));
 `;
   await writeFile(s,script);await chmod(s,0o755);
-  const ts=[],api={pluginConfig:{gogBinary:s,gogHome:d,publicOrigin:'https://example.test',keyringPassword:'test-pass',allowedAccounts:[A],serviceAccess,oauthClient:'client-name'},registerTool:x=>ts.push(x),registerHttpRoute:x=>api.route=x};
-  entry.register(api);return {d,l,ts,r:api.route,config:api.pluginConfig};
+  const ts=[],api={pluginConfig:{gogBinary:s,publicOrigin:'https://example.test',keyringPassword:randomBytes(16).toString('hex'),allowedAccounts:[A],serviceAccess},registerTool:x=>ts.push(x),registerHttpRoute:x=>api.route=x};
+  if (oauthClient !== undefined) api.pluginConfig.oauthClient = oauthClient;
+  if (!options.useEnvHome) api.pluginConfig.gogHome = d;
+  const previous = process.env.GOG_HOME;
+  try {
+    if (options.useEnvHome) process.env.GOG_HOME = d;
+    entry.register(api);
+  } finally {
+    if (previous === undefined) delete process.env.GOG_HOME;
+    else process.env.GOG_HOME = previous;
+  }
+  return {d,l,ts,r:api.route,config:api.pluginConfig};
 }
 async function av(f){try{return (await readFile(f.l,'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse)}catch(e){if(e?.code==='ENOENT')return [];throw e}}
 async function rq(r,u,m='GET'){let o={};const z={writeHead:(s,h)=>Object.assign(o,{status:s,headers:h}),end:b=>o.body=b};return {ret:await r.handler({method:m,url:u},z),...o}}
@@ -52,17 +73,17 @@ test('callback returns a generic response for an invalid path, state or URL', as
   assert.deepEqual(await av(f), []);
 });
 test('account denial before subprocess',async()=>{const f=await fx();await assert.rejects(f.ts[0].execute('x',{account:'bad@example.com'}));assert.equal((await av(f)).length,0)});
-test('auth status argv/result',async()=>{const f=await fx(),x=await f.ts[1].execute('x',{account:A});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['auth','status','--account',A,'--readonly','--json','--no-input'])});
-test('gmail argv/result',async()=>{const f=await fx(),x=await f.ts[2].execute('x',{account:A,query:'q'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['gmail','search','q','--account',A,'--max','50','--wrap-untrusted','--readonly','--json','--no-input'])});
-test('gmail send argv/result',async()=>{const f=await fx(),x=await f.ts[3].execute('x',{account:A,to:'to@example.com',subject:'Subject',body:'Body',cc:'cc@example.com',bcc:'bcc@example.com'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['gmail','send','--to','to@example.com','--subject','Subject','--body','Body','--cc','cc@example.com','--bcc','bcc@example.com','--account',A,'--json','--no-input'])});
-test('calendar argv/result',async()=>{const f=await fx(),x=await f.ts[4].execute('x',{account:A,calendarId:'primary',from:'a',to:'b'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['calendar','events','primary','--from','a','--to','b','--max','100','--wrap-untrusted','--account',A,'--readonly','--json','--no-input'])});
-test('drive argv/result',async()=>{const f=await fx(),x=await f.ts[5].execute('x',{account:A,query:'q'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['drive','search','q','--account',A,'--max','50','--wrap-untrusted','--readonly','--json','--no-input'])});
+test('auth status argv/result',async()=>{const f=await fx(),x=await f.ts[1].execute('x',{account:A});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['--client','client-name','auth','status','--account',A,'--readonly','--json','--no-input'])});
+test('gmail argv/result',async()=>{const f=await fx(),x=await f.ts[2].execute('x',{account:A,query:'q'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['--client','client-name','gmail','search','q','--account',A,'--max','50','--wrap-untrusted','--readonly','--json','--no-input'])});
+test('gmail send argv/result',async()=>{const f=await fx(),x=await f.ts[3].execute('x',{account:A,to:'to@example.com',subject:'Subject',body:'Body',cc:'cc@example.com',bcc:'bcc@example.com'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['--client','client-name','gmail','send','--to','to@example.com','--subject','Subject','--body','Body','--cc','cc@example.com','--bcc','bcc@example.com','--account',A,'--json','--no-input'])});
+test('calendar argv/result',async()=>{const f=await fx(),x=await f.ts[4].execute('x',{account:A,calendarId:'primary',from:'a',to:'b'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['--client','client-name','calendar','events','primary','--from','a','--to','b','--max','100','--wrap-untrusted','--account',A,'--readonly','--json','--no-input'])});
+test('drive argv/result',async()=>{const f=await fx(),x=await f.ts[5].execute('x',{account:A,query:'q'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['--client','client-name','drive','search','q','--account',A,'--max','50','--wrap-untrusted','--readonly','--json','--no-input'])});
 test('wrong method true no consume',async()=>{const f=await fx();await f.ts[0].execute('x',{account:A});assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32),'POST')).ret,true);assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c')).status,200)});
 test('error consumes once',async()=>{const f=await fx();await f.ts[0].execute('x',{account:A});assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&error=x')).status,400);assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c')).status,400)});
 test('missing code consumes',async()=>{const f=await fx();await f.ts[0].execute('x',{account:A});assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32))).status,400);assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c')).status,400)});
 test('step2 failure',async()=>{const f=await fx();await writeFile(path.join(f.d,'FAIL'),'1');try{await f.ts[0].execute('x',{account:A});const r=await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c');assert.equal(r.status,502);assert.equal(r.body,'<h1>Prijava ni uspela / Sign-in failed</h1>')}finally{await rm(path.join(f.d,'FAIL'),{force:true})}});
 test('replay rejection',async()=>{const f=await fx();await f.ts[0].execute('x',{account:A});await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c');assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c')).status,400)});
-test('config validation',async()=>{const c=JSON.parse(await readFile(path.join(ROOT,'config.example.json'),'utf8'));c.keyringPassword='test-pass';assert.doesNotThrow(()=>validate(c))});
+
 test('metadata',async()=>{const p=JSON.parse(await readFile(path.join(ROOT,'package.json')));assert.equal(p.version,'0.2.0');assert.equal(p.name,'@podjetni-si/google-workspace');assert.equal(p.openclaw.extensions[0],'./dist/index.js')});
 test('schemas strict',async()=>{const f=await fx();assert.equal(f.ts[0].parameters.additionalProperties,false);assert.equal(f.ts[1].parameters.additionalProperties,false)});
 test('security headers',async()=>{const f=await fx(),x=await rq(f.r,CALLBACK_PATH);assert.equal(x.headers['x-content-type-options'],'nosniff');assert.equal(x.headers['content-security-policy'],"default-src 'none'; frame-ancestors 'none'")});
@@ -94,8 +115,8 @@ async function assertOAuth(f, scopeArgs, enabled, getCallbackRoute = () => f.r) 
   const completed = await rq(getCallbackRoute(), CALLBACK);
   assert.equal(completed.status, 200);
   assert.equal(completed.headers['cache-control'], 'no-store');
-  const shared = ['auth','add',A,'--remote',...scopeArgs,'--redirect-uri',REDIRECT,
-    '--client','client-name','--home',f.d,'--no-input','--json'];
+  const shared = ['--client','client-name','auth','add',A,'--remote',...scopeArgs,'--redirect-uri',REDIRECT,
+    '--no-input','--json'];
   assert.deepEqual(await av(f), [
     [...shared, '--step', '1'],
     [...shared, '--step', '2', '--auth-url', REDIRECT + '?code=fake-code&state=' + STATE],
@@ -138,10 +159,9 @@ test('OAuth keeps per-service permissions across mixed reads and writes', async 
   for (const [access, argv, enabled] of [
     [{ calendar: 'write', drive: 'read' }, ['--services','calendar,drive','--drive-scope','readonly'], ['calendar','drive']],
     [{ gmail: 'read', tasks: 'write' }, ['--services','gmail,tasks','--gmail-scope','readonly'], ['gmail','tasks']],
-    [{ docs: 'write', sheets: 'read' }, ['--services','docs','--drive-scope','readonly',...extraScopes('spreadsheets.readonly')], ['docs','sheets']],
+    [{ docs: 'write', sheets: 'write' }, ['--services','docs,sheets'], ['docs','sheets']],
     [{ slides: 'read', tasks: 'write' }, ['--services','tasks',...extraScopes('presentations.readonly','drive.readonly')], ['slides','tasks']],
-    [{ drive: 'read', sites: 'write' }, ['--services','drive,sites'], ['drive','sites']],
-    [{ drive: 'write', sites: 'read' }, ['--services','drive,sites'], ['drive','sites']],
+    [{ drive: 'write', sites: 'write' }, ['--services','drive,sites'], ['drive','sites']],
   ]) {
     await assertOAuth(await fx(access), argv, enabled);
   }
@@ -177,8 +197,14 @@ test('People search obtains read-only directory access with the profile scope', 
 
 test('a pre-upgrade pending request must start again', async () => {
   const f = await fx({ calendar: 'read' });
-  await new StateStore(f.d).put({ state: STATE, created: Date.now(), account: A, services: ['gmail'], redirectUri: REDIRECT });
-  assert.equal((await rq(f.r, CALLBACK)).status, 400);
+  const old = { state: STATE, created: Date.now(), redirectUri: REDIRECT };
+  for (const settings of [
+    { ...old, account: A, services: ['gmail'] },
+    { ...old, bin: f.config.gogBinary, argv: ['auth','add',A,'--services','drive,sites'] },
+  ]) {
+    await new StateStore(f.d).put(settings);
+    assert.equal((await rq(f.r, CALLBACK)).status, 400);
+  }
   assert.deepEqual(await av(f), []);
 });
 

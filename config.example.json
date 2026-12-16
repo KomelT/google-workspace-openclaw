@@ -35,5 +35,9 @@
   },
   "timeoutMs": 30000,
   "maxOutputBytes": 500000,
-  "keyringPassword": "{$secret:gog-keyring-password}"
+  "keyringPassword": {
+    "source": "env",
+    "provider": "default",
+    "id": "GOG_KEYRING_PASSWORD"
+  }
 }

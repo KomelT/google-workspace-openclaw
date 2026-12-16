@@ -24,7 +24,10 @@
         "type": "string"
       },
       "oauthClient": {
-        "type": "string"
+        "type": "string",
+        "default": "default",
+        "pattern": "\\S",
+        "description": "gog OAuth client name. Both OAuth steps and all tools use this client and its token bucket."
       },
       "publicOrigin": {
         "type": "string",
@@ -41,7 +44,7 @@
       "serviceAccess": {
         "type": "object",
         "title": "Google service access",
-        "description": "Select at least one ordinary OAuth service. Omitted services are off. Write authorizes the service for manual or future use. Gmail send is the only plugin write tool. Service-account-only entries are unavailable.",
+        "description": "Select at least one ordinary OAuth service. Omitted services are off. Write authorizes the service for manual or future use. Gmail send is the only plugin write tool. Service-account-only entries are unavailable. Drive, Docs, Slides, Sheets, and Sites share a Drive OAuth scope. All enabled services in this family must use the same mode.",
         "additionalProperties": false,
         "not": {
           "type": "object",
@@ -49,6 +52,26 @@
             "const": "off"
           }
         },
+        "allOf": [{
+          "not": {
+            "allOf": [
+              {"anyOf": [
+              {"required": ["drive"], "properties": {"drive": {"const": "read"}}},
+              {"required": ["docs"], "properties": {"docs": {"const": "read"}}},
+              {"required": ["slides"], "properties": {"slides": {"const": "read"}}},
+              {"required": ["sheets"], "properties": {"sheets": {"const": "read"}}},
+              {"required": ["sites"], "properties": {"sites": {"const": "read"}}}
+              ]},
+              {"anyOf": [
+              {"required": ["drive"], "properties": {"drive": {"const": "write"}}},
+              {"required": ["docs"], "properties": {"docs": {"const": "write"}}},
+              {"required": ["slides"], "properties": {"slides": {"const": "write"}}},
+              {"required": ["sheets"], "properties": {"sheets": {"const": "write"}}},
+              {"required": ["sites"], "properties": {"sites": {"const": "write"}}}
+              ]}
+            ]
+          }
+        }],
         "properties": {
           "gmail": {
             "type": "string",
@@ -97,7 +120,7 @@
           "drive": {
             "type": "string",
             "title": "Google Drive",
-            "description": "Authorizes reading or writing Drive files. Sites shares the Drive grant. The plugin tool searches Drive.",
+            "description": "Authorizes reading or writing Drive files. Shares the Drive grant with Docs, Slides, Sheets, and Sites. The plugin tool searches Drive.",
             "enum": [
               "off",
               "read",
@@ -350,9 +373,40 @@
         "default": 500000
       },
       "keyringPassword": {
-        "type": "string",
-        "minLength": 1,
-        "description": "Passphrase for the encrypted gog file keyring. Store as an OpenClaw SecretRef."
+        "description": "Passphrase for the encrypted gog file keyring. Author as an OpenClaw SecretRef. OpenClaw prepares a string for the plugin at runtime.",
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "provider",
+              "id"
+            ],
+            "properties": {
+              "source": {
+                "enum": [
+                  "env",
+                  "file",
+                  "exec",
+                  "store"
+                ]
+              },
+              "provider": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        ]
       }
     },
     "required": [
