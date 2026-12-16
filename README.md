@@ -34,9 +34,9 @@ The scope mapping comes from probing gog v0.48.2 with `auth add --remote --step 
 | Gmail write and Calendar read | `--services gmail --gmail-scope read-send --extra-scopes https://www.googleapis.com/auth/calendar.readonly` |
 | Calendar write and Drive read | `--services calendar,drive --drive-scope readonly` |
 | Gmail read and Tasks write | `--services gmail,tasks --gmail-scope readonly` |
-| Docs write and Sheets read | `--services docs --drive-scope readonly --extra-scopes https://www.googleapis.com/auth/spreadsheets.readonly` |
+| Docs and Sheets read | `--services docs,sheets --readonly` |
 
-Drive and Sites authorize through the same Drive scope. Setting either to `write` grants shared Drive write access to the token, even if the other is set to `read`. The Drive write scope also permits writes through Google APIs that accept it. Docs, Slides, and Sheets use their own API scopes plus Drive for file operations. Their native write scopes can be combined with read-only Drive when any Drive-backed service is set to `read`, unless Drive or Sites explicitly requests write. Manual Drive-backed actions such as copying files may then require additional authorization.
+Drive, Docs, Slides, Sheets, and Sites authorize through shared Drive access. Whenever more than one of these services is enabled, all must use the same mode (`read` or `write`); mixed read/write combinations are rejected because a write grant can permit writes through other Drive APIs. Docs, Slides, and Sheets use their own API scopes as well as Drive for file operations. Manual Drive-backed actions such as copying files may require additional authorization.
 
 ## Migration from 0.1.x
 

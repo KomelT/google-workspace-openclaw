@@ -281,6 +281,34 @@ test('schema and runtime reject unknown, unavailable and misleading service mode
   assert.throws(() => validate({ ...config, serviceAccess: { ads: 'read' } }), /no read-only OAuth scope/);
 });
 
+test('Drive-family services reject every mixed read/write pair and accept uniform modes', async () => {
+  const manifest = JSON.parse(await readFile(path.join(ROOT, 'openclaw.plugin.json')));
+  const Ajv = createRequire(import.meta.resolve('openclaw/plugin-sdk/plugin-entry'))('ajv');
+  const checkSchema = new Ajv().compile(manifest.configSchema);
+  const config = { allowedAccounts: [A] };
+  const family = ['drive', 'docs', 'slides', 'sheets', 'sites'];
+
+  for (const [readService, writeService] of family.flatMap(read =>
+    family.filter(write => write !== read).map(write => [read, write]))) {
+    const mixed = { ...config, serviceAccess: { [readService]: 'read', [writeService]: 'write' } };
+    assert.equal(checkSchema(mixed), false, `${readService}=read with ${writeService}=write`);
+    assert.throws(() => validate(mixed), /share a Drive OAuth scope/);
+  }
+
+  for (const mode of ['read', 'write']) {
+    const allSameMode = { ...config, serviceAccess: Object.fromEntries(family.map(service => [service, mode])) };
+    assert.ok(checkSchema(allSameMode), `schema rejects all-${mode}`);
+    assert.doesNotThrow(() => validate(allSameMode), `runtime rejects all-${mode}`);
+  }
+  for (const service of family) {
+    for (const mode of ['read', 'write']) {
+      const singleMode = { ...config, serviceAccess: { [service]: mode } };
+      assert.ok(checkSchema(singleMode), `schema rejects ${service}=${mode}`);
+      assert.doesNotThrow(() => validate(singleMode), `runtime rejects ${service}=${mode}`);
+    }
+  }
+});
+
 test('README covers the manual migration and the bundled skill uses account-only OAuth', async () => {
   const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
   assert.match(readme, /Migration from 0\.1/);
