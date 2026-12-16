@@ -2,7 +2,7 @@
   "id": "google-workspace",
   "name": "Google Workspace",
   "description": "Account-scoped Google Workspace reads and explicit Gmail send through gog; reads are constrained read-only, while writes are limited to explicit tools.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "activation": {
     "onStartup": true
   },
@@ -34,42 +34,308 @@
         "type": "array",
         "minItems": 1,
         "items": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
         }
       },
-      "allowedServices": {
-        "type": "array",
-        "minItems": 1,
-        "items": {
-          "type": "string",
-          "enum": [
-            "gmail",
-            "calendar",
-            "chat",
-            "classroom",
-            "drive",
-            "driveactivity",
-            "drivelabels",
-            "docs",
-            "slides",
-            "contacts",
-            "tasks",
-            "sheets",
-            "people",
-            "forms",
-            "sites",
-            "meet",
-            "appscript",
-            "analytics",
-            "searchconsole",
-            "youtube",
-            "photos",
-            "adsense",
-            "ads",
-            "photospicker"
-          ]
+      "serviceAccess": {
+        "type": "object",
+        "title": "Google service access",
+        "description": "Select at least one ordinary OAuth service. Omitted services are off. Write authorizes the service for manual or future use. Gmail send is the only plugin write tool. Service-account-only entries are unavailable.",
+        "additionalProperties": false,
+        "not": {
+          "type": "object",
+          "additionalProperties": {
+            "const": "off"
+          }
         },
-        "description": "User OAuth services. Admin and Groups are intentionally excluded: they require service-account/domain-wide-delegation setup, not ordinary OAuth."
+        "properties": {
+          "gmail": {
+            "type": "string",
+            "title": "Gmail",
+            "description": "Read access enables Gmail search. Write adds Gmail send permission (read-send).",
+            "enum": [
+              "off",
+              "read",
+              "write"
+            ],
+            "default": "off"
+          },
+          "calendar": {
+            "type": "string",
+            "title": "Google Calendar",
+            "description": "Authorizes reading or writing calendars. The plugin tool lists events.",
+            "enum": [
+              "off",
+              "read",
+              "write"
+            ],
+            "default": "off"
+          },
+          "chat": {
+            "type": "string",
+            "title": "Google Chat",
+            "description": "Authorizes reading or writing Chat resources. Plugin tools list spaces and read messages and threads.",
+            "enum": [
+              "off",
+              "read",
+              "write"
+            ],
+            "default": "off"
+          },
+          "classroom": {
+            "type": "string",
+            "title": "Google Classroom",
+            "description": "Authorizes reading or writing Classroom resources for manual or future use.",
+            "enum": [
+              "off",
+              "read",
+              "write"
+            ],
+            "default": "off"
+          },
+          "drive": {
+            "type": "string",
+            "title": "Google Drive",
+            "description": "Authorizes reading or writing Drive files. Sites shares the Drive grant. The plugin tool searches Drive.",
+            "enum": [
+              "off",
+              "read",
+              "write"
+            ],
+            "default": "off"
+          },
+          "driveactivity": {
+            "type": "string",
+            "title": "Drive Activity",
+            "description": "Read access enables Drive activity queries.",
+            "enum": [
+              "off",
+              "read"
+            ],
+            "default": "off"
+          },
+          "drivelabels": {
+            "type": "string",
+            "title": "Drive Labels",
+            "description": "Authorizes read-only Drive Labels access. No plugin tool is registered.",
+            "enum": [
+              "off",
+              "read"
+            ],
+            "default": "off"
+          },
+          "docs": {
+            "type": "string",
+            "title": "Google Docs",
+            "description": "Authorizes reading or editing documents with Drive access for file operations. The plugin tool fetches documents.",
+            "enum": [
+              "off",
+              "read",
+              "write"
+            ],
+            "default": "off"
+          },
+          "slides": {
+            "type": "string",
+            "title": "Google Slides",
+            "description": "Authorizes reading or editing presentations with Drive access for file operations.",
+            "enum": [
+              "off",
+              "read",
+              "write"
+            ],
+            "default": "off"
+          },
+          "contacts": {
+            "type": "string",
+            "title": "Google Contacts",
+            "description": "Authorizes reading or editing contacts. The plugin tool searches contacts.",
+            "enum": [
+              "off",
+              "read",
+              "write"
+            ],
+            "default": "off"
+          },
+          "tasks": {
+            "type": "string",
+            "title": "Google Tasks",
+            "description": "Authorizes reading or editing tasks. The plugin tool lists tasks.",
+            "enum": [
+              "off",
+              "read",
+              "write"
+            ],
+            "default": "off"
+          },
+          "sheets": {
+            "type": "string",
+            "title": "Google Sheets",
+            "description": "Authorizes reading or editing spreadsheets with Drive access for file operations. The plugin tool reads spreadsheet values.",
+            "enum": [
+              "off",
+              "read",
+              "write"
+            ],
+            "default": "off"
+          },
+          "people": {
+            "type": "string",
+            "title": "Google People",
+            "description": "Read access enables Workspace directory search and requests the OpenID Connect profile scope.",
+            "enum": [
+              "off",
+              "read"
+            ],
+            "default": "off"
+          },
+          "forms": {
+            "type": "string",
+            "title": "Google Forms",
+            "description": "Authorizes reading or editing forms and reading form responses.",
+            "enum": [
+              "off",
+              "read",
+              "write"
+            ],
+            "default": "off"
+          },
+          "sites": {
+            "type": "string",
+            "title": "Google Sites",
+            "description": "Authorizes reading or writing Sites files through the same Drive scope used by Google Drive.",
+            "enum": [
+              "off",
+              "read",
+              "write"
+            ],
+            "default": "off"
+          },
+          "meet": {
+            "type": "string",
+            "title": "Google Meet",
+            "description": "Authorizes reading meeting spaces or creating and editing them. The plugin tool looks up meeting spaces.",
+            "enum": [
+              "off",
+              "read",
+              "write"
+            ],
+            "default": "off"
+          },
+          "appscript": {
+            "type": "string",
+            "title": "Google Apps Script",
+            "description": "Authorizes reading or editing Apps Script projects and deployments.",
+            "enum": [
+              "off",
+              "read",
+              "write"
+            ],
+            "default": "off"
+          },
+          "analytics": {
+            "type": "string",
+            "title": "Google Analytics",
+            "description": "Authorizes read-only Google Analytics access. No plugin tool is registered.",
+            "enum": [
+              "off",
+              "read"
+            ],
+            "default": "off"
+          },
+          "searchconsole": {
+            "type": "string",
+            "title": "Google Search Console",
+            "description": "Authorizes reading Search Console data or managing supported resources such as sitemaps.",
+            "enum": [
+              "off",
+              "read",
+              "write"
+            ],
+            "default": "off"
+          },
+          "youtube": {
+            "type": "string",
+            "title": "YouTube",
+            "description": "Authorizes read-only YouTube access. No plugin tool is registered.",
+            "enum": [
+              "off",
+              "read"
+            ],
+            "default": "off"
+          },
+          "photos": {
+            "type": "string",
+            "title": "Google Photos",
+            "description": "Authorizes reading app-created media only. No plugin tool is registered.",
+            "enum": [
+              "off",
+              "read"
+            ],
+            "default": "off"
+          },
+          "adsense": {
+            "type": "string",
+            "title": "Google AdSense",
+            "description": "Authorizes read-only Google AdSense access. No plugin tool is registered.",
+            "enum": [
+              "off",
+              "read"
+            ],
+            "default": "off"
+          },
+          "ads": {
+            "type": "string",
+            "title": "Google Ads (unavailable)",
+            "description": "Unavailable. Google Ads uses the write-capable adwords scope even for reads.",
+            "enum": [
+              "off"
+            ],
+            "default": "off",
+            "readOnly": true
+          },
+          "photospicker": {
+            "type": "string",
+            "title": "Google Photos Picker",
+            "description": "Authorizes reading user-selected media only. No plugin tool is registered.",
+            "enum": [
+              "off",
+              "read"
+            ],
+            "default": "off"
+          },
+          "groups": {
+            "type": "string",
+            "title": "Google Groups (service account only)",
+            "description": "Unavailable. This service requires service-account auth with domain-wide delegation, which the plugin does not implement.",
+            "enum": [
+              "off"
+            ],
+            "default": "off",
+            "readOnly": true
+          },
+          "keep": {
+            "type": "string",
+            "title": "Google Keep (service account only)",
+            "description": "Unavailable. This service requires service-account auth with domain-wide delegation, which the plugin does not implement.",
+            "enum": [
+              "off"
+            ],
+            "default": "off",
+            "readOnly": true
+          },
+          "admin": {
+            "type": "string",
+            "title": "Google Workspace Admin (service account only)",
+            "description": "Unavailable. This service requires service-account auth with domain-wide delegation, which the plugin does not implement.",
+            "enum": [
+              "off"
+            ],
+            "default": "off",
+            "readOnly": true
+          }
+        }
       },
       "timeoutMs": {
         "type": "integer",
@@ -87,41 +353,12 @@
         "type": "string",
         "minLength": 1,
         "description": "Passphrase for the encrypted gog file keyring. Store as an OpenClaw SecretRef."
-      },
-      "adminServices": {
-        "type": "array",
-        "title": "Admin (service account / domain-wide delegation only)",
-        "description": "Not available to user OAuth tools; configure separately with explicit domain-wide delegation.",
-        "items": {
-          "type": "string",
-          "enum": [
-            "admin"
-          ]
-        }
-      },
-      "keepServices": {
-        "type": "array",
-        "title": "Keep (service account / domain-wide delegation only)",
-        "description": "Not available to user OAuth tools; configure separately with explicit domain-wide delegation.",
-        "items": {
-          "type": "string",
-          "enum": [
-            "keep"
-          ]
-        }
-      },
-      "groupsServices": {
-        "type": "array",
-        "title": "Groups (service account / domain-wide delegation only)",
-        "description": "Not available to user OAuth tools; configure separately with explicit domain-wide delegation.",
-        "items": {
-          "type": "string",
-          "enum": [
-            "groups"
-          ]
-        }
       }
-    }
+    },
+    "required": [
+      "allowedAccounts",
+      "serviceAccess"
+    ]
   },
   "compat": {
     "pluginApi": ">=1.0.0",
@@ -157,31 +394,5 @@
       "google_workspace_chat_list_messages",
       "google_workspace_chat_list_thread_messages"
     ]
-  },
-  "allowedServices": [
-    "gmail",
-    "calendar",
-    "chat",
-    "classroom",
-    "drive",
-    "driveactivity",
-    "drivelabels",
-    "docs",
-    "slides",
-    "contacts",
-    "tasks",
-    "sheets",
-    "people",
-    "forms",
-    "sites",
-    "meet",
-    "appscript",
-    "analytics",
-    "searchconsole",
-    "youtube",
-    "photos",
-    "adsense",
-    "ads",
-    "photospicker"
-  ]
+  }
 }

@@ -1,4 +1,5 @@
 import { type OpenClawPluginApi } from 'openclaw/plugin-sdk/plugin-entry';
+import { type ServiceAccess } from './service-access.js';
 export declare const CALLBACK_PATH = "/plugins/google-workspace/oauth/callback";
 export declare const TTL_MS: number;
 export type Config = {
@@ -8,20 +9,25 @@ export type Config = {
     keyringPassword?: string;
     publicOrigin?: string;
     allowedAccounts?: string[];
-    allowedServices?: string[];
+    serviceAccess?: ServiceAccess;
     timeoutMs?: number;
     maxOutputBytes?: number;
 };
-export type Pending = {
-    state: string;
-    account: string;
-    services: string[];
-    redirectUri: string;
-    created: number;
-    client?: string;
-    home?: string;
+type AuthRequest = {
+    readonly bin: string;
+    readonly argv: readonly string[];
+    readonly redirectUri: string;
+    readonly home?: string;
+};
+export type Pending = AuthRequest & {
+    readonly state: string;
+    readonly created: number;
 };
 export declare function validate(c?: Config): {
+    allowedAccounts: string[];
+    serviceAccess: Readonly<ServiceAccess>;
+    oauthServices: readonly ("gmail" | "calendar" | "chat" | "classroom" | "drive" | "driveactivity" | "drivelabels" | "docs" | "slides" | "contacts" | "tasks" | "sheets" | "people" | "forms" | "sites" | "meet" | "appscript" | "analytics" | "searchconsole" | "youtube" | "photos" | "adsense" | "ads" | "photospicker" | "groups" | "keep" | "admin")[];
+    scopeArgv: readonly string[];
     publicOrigin: string;
     timeoutMs: number;
     maxOutputBytes: number;
@@ -29,8 +35,6 @@ export declare function validate(c?: Config): {
     gogHome?: string;
     oauthClient?: string;
     keyringPassword?: string;
-    allowedAccounts?: string[];
-    allowedServices?: string[];
 };
 export declare class StateStore {
     private readonly root;
