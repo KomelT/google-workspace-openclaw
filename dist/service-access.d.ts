@@ -82,7 +82,7 @@ export type ServiceAccess = {
 };
 export declare function validateServiceAccess(input: unknown): {
     access: Readonly<ServiceAccess>;
-    services: ("gmail" | "calendar" | "chat" | "classroom" | "drive" | "driveactivity" | "drivelabels" | "docs" | "slides" | "contacts" | "tasks" | "sheets" | "people" | "forms" | "sites" | "meet" | "appscript" | "analytics" | "searchconsole" | "youtube" | "photos" | "adsense" | "ads" | "photospicker" | "groups" | "keep" | "admin")[];
+    services: ("admin" | "ads" | "adsense" | "analytics" | "appscript" | "calendar" | "chat" | "classroom" | "contacts" | "docs" | "drive" | "driveactivity" | "drivelabels" | "forms" | "gmail" | "groups" | "keep" | "meet" | "people" | "photos" | "photospicker" | "searchconsole" | "sheets" | "sites" | "slides" | "tasks" | "youtube")[];
     scopeArgv: string[];
 };
 export {};

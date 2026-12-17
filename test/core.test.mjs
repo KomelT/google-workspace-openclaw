@@ -10,6 +10,7 @@ test('state concurrent take is single winner',async()=>{const d=await mkdtemp(pa
 test('auth argv uses status',()=>assert.deepEqual(readArgv.authStatus('a@example.com'),['auth','status','--account','a@example.com','--readonly','--json','--no-input']));
 test('gmail argv bounded wrapped',()=>assert.ok(readArgv.gmailSearch('q','a@example.com').includes('--wrap-untrusted')));
 test('gmail send argv has explicit write flags',()=>assert.deepEqual(writeArgv.gmailSend('to@example.com','Subject','Body','a@example.com','cc@example.com','bcc@example.com'),['gmail','send','--to','to@example.com','--subject','Subject','--body','Body','--cc','cc@example.com','--bcc','bcc@example.com','--account','a@example.com','--json','--no-input']));
+test('gmail draft argv has explicit compose flags and no send',()=>{const argv=writeArgv.gmailDraftCreate('to@example.com','Subject','Body','a@example.com','cc@example.com','bcc@example.com');assert.deepEqual(argv,['gmail','drafts','create','--to','to@example.com','--subject','Subject','--body','Body','--cc','cc@example.com','--bcc','bcc@example.com','--account','a@example.com','--json','--no-input']);assert.equal(argv.includes('send'),false)});
 test('calendar argv bounded wrapped',()=>assert.ok(readArgv.calendarEvents('primary','a','b','a@example.com').includes('--max')));
 test('drive argv bounded wrapped',()=>assert.ok(readArgv.driveSearch('q','a@example.com').includes('--wrap-untrusted')));
 test('chat message and thread argv use required space path',()=>{

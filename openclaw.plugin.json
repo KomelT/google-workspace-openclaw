@@ -73,7 +73,7 @@
           "gmail": {
             "type": "string",
             "title": "Gmail",
-            "description": "Read access enables Gmail search. Write adds Gmail send permission (read-send).",
+            "description": "Read access enables Gmail search. Write adds Gmail send and compose permission (read-send plus gmail.compose); the plugin can send or create drafts only.",
             "enum": [
               "off",
               "read",
@@ -432,6 +432,7 @@
       "google_workspace_oauth_start",
       "google_workspace_gmail_search",
       "google_workspace_gmail_send",
+      "google_workspace_gmail_draft_create",
       "google_workspace_calendar_events",
       "google_workspace_drive_search",
       "google_workspace_sheets_get",

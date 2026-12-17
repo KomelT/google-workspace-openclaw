@@ -1,6 +1,6 @@
 # Google Workspace gog plugin
 
-Account-scoped Google Workspace tools using **gog v0.48.2**. Reads run with `--readonly`, and Gmail send is the only write tool. The fixed callback path is `/plugins/google-workspace/oauth/callback`. The default public origin is `https://claw.podjetni.si`. Set `publicOrigin` if your reverse proxy publishes a different HTTPS origin.
+Account-scoped Google Workspace tools using **gog v0.48.2**. Reads run with `--readonly`; Gmail write mode enables explicit send and plain-text draft creation, while draft creation never sends. The fixed callback path is `/plugins/google-workspace/oauth/callback`. The default public origin is `https://claw.podjetni.si`. Set `publicOrigin` if your reverse proxy publishes a different HTTPS origin.
 
 ## Fresh deployment prerequisites
 
@@ -20,13 +20,13 @@ Every request for an authorization link must call `google_workspace_oauth_start`
 
 | Settings entries | Access |
 | --- | --- |
-| Gmail | `off`, `read`, or `write`. Write requests Gmail read and send scopes (`read-send`) and enables `google_workspace_gmail_send`. |
+| Gmail | `off`, `read`, or `write`. Write requests Gmail read/send plus compose (`read-send` and `gmail.compose`) and enables `google_workspace_gmail_send` and `google_workspace_gmail_draft_create`. |
 | Calendar, Chat, Classroom, Drive, Docs, Slides, Contacts, Tasks, Sheets, Forms, Sites, Meet, Apps Script, Search Console | `off`, `read`, or `write`. Write requests the gog service's write-capable OAuth scopes for manual or future operations. |
 | Drive Activity, Drive Labels, People, Analytics, YouTube, Photos, AdSense, Photos Picker | `off` or `read`. Photos reads app-created media and Photos Picker reads selected media. |
 | Google Ads | Off only. Google Ads uses the write-capable `adwords` scope even for reads. |
 | Groups, Keep, Workspace Admin | Service-account-only entries. They require domain-wide delegation and remain off until the plugin supports that authentication flow. Enabling any of them fails validation. |
 
-The plugin registers read tools for enabled Gmail, Calendar, Chat, Drive, Drive Activity, Docs, Contacts, Tasks, Sheets, People, and Meet. Those tools always run with `--readonly`, including for services set to `write`. Gmail send is the only plugin write tool. OAuth start and auth status are available with any valid configuration. People search requests read-only directory access alongside gog's profile scope.
+The plugin registers read tools for enabled Gmail, Calendar, Chat, Drive, Drive Activity, Docs, Contacts, Tasks, Sheets, People, and Meet. Those tools always run with `--readonly`, including for services set to `write`. Gmail write mode additionally registers `google_workspace_gmail_send` and `google_workspace_gmail_draft_create`; the latter creates a plain-text draft only and does not send. OAuth start and auth status are available with any valid configuration. People search requests read-only directory access alongside gog's profile scope.
 
 ## Messaging safeguards
 
@@ -34,12 +34,14 @@ Treat requests for email, mail, a subject line, or “send from” an address as
 
 Before every Gmail send, show the complete preview: account/from, to, cc/bcc, subject, and full body. Obtain explicit confirmation for that exact preview immediately before calling `google_workspace_gmail_send`; any changed field requires confirmation again. Treat the returned provider receipt or message ID as the result, and do not report success for an unknown or unverified status. If an unintended message is sent, disclose it plainly. Never request, print, store, or expose OAuth tokens, client secrets, authorization codes, raw callback URLs, or keyring passwords.
 
+For `google_workspace_gmail_draft_create`, show the same complete preview and exact account/recipients. This tool creates a plain-text Gmail draft only; it does not send. Treat the returned provider draft ID as the result.
+
 The scope mapping comes from probing gog v0.48.2 with `auth add --remote --step 1 --json` for each service with and without `--readonly`. All-read policies use global `--readonly`. Policies with writes use selected service presets, per-service flags, and fixed `--extra-scopes` URIs for reads whose presets would grant writes. The example config requests Calendar write with Gmail and Drive read.
 
 | Settings | Scope arguments |
 | --- | --- |
 | Gmail and Calendar read | `--services gmail,calendar --readonly` |
-| Gmail write and Calendar read | `--services gmail --gmail-scope read-send --extra-scopes https://www.googleapis.com/auth/calendar.readonly` |
+| Gmail write and Calendar read | `--services gmail --gmail-scope read-send --extra-scopes https://www.googleapis.com/auth/calendar.readonly,https://www.googleapis.com/auth/gmail.compose` |
 | Calendar write and Drive read | `--services calendar,drive --drive-scope readonly` |
 | Gmail read and Tasks write | `--services gmail,tasks --gmail-scope readonly` |
 | Docs and Sheets read | `--services docs,sheets --readonly` |

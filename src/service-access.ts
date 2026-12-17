@@ -100,7 +100,10 @@ export function validateServiceAccess(input: unknown) {
       }
     }
     scopeArgv.push('--services', cliServices.join(','));
-    if (services.includes('gmail')) scopeArgv.push('--gmail-scope', access.gmail === 'write' ? 'read-send' : 'readonly');
+    if (services.includes('gmail')) {
+      scopeArgv.push('--gmail-scope', access.gmail === 'write' ? 'read-send' : 'readonly');
+      if (access.gmail === 'write') extraScopes.add('gmail.compose');
+    }
     if (cliServices.some(driveBacked)) {
       if (driveRead) scopeArgv.push('--drive-scope', 'readonly');
       extraScopes.delete(DRIVE_READ); // The emitted preset already supplies Drive access.

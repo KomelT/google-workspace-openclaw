@@ -61,7 +61,7 @@ else fs.writeSync(1,JSON.stringify({ok:true,args:a}));
 }
 async function av(f){try{return (await readFile(f.l,'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse)}catch(e){if(e?.code==='ENOENT')return [];throw e}}
 async function rq(r,u,m='GET'){let o={};const z={writeHead:(s,h)=>Object.assign(o,{status:s,headers:h}),end:b=>o.body=b};return {ret:await r.handler({method:m,url:u},z),...o}}
-const names=['google_workspace_oauth_start','google_workspace_auth_status','google_workspace_gmail_search','google_workspace_gmail_send','google_workspace_calendar_events','google_workspace_drive_search','google_workspace_sheets_get','google_workspace_docs_get','google_workspace_contacts_search','google_workspace_people_search','google_workspace_tasks_list','google_workspace_meet_get','google_workspace_drive_activity_query','google_workspace_chat_list_spaces','google_workspace_chat_list_messages','google_workspace_chat_list_thread_messages'];
+const names=['google_workspace_oauth_start','google_workspace_auth_status','google_workspace_gmail_search','google_workspace_gmail_send','google_workspace_gmail_draft_create','google_workspace_calendar_events','google_workspace_drive_search','google_workspace_sheets_get','google_workspace_docs_get','google_workspace_contacts_search','google_workspace_people_search','google_workspace_tasks_list','google_workspace_meet_get','google_workspace_drive_activity_query','google_workspace_chat_list_spaces','google_workspace_chat_list_messages','google_workspace_chat_list_thread_messages'];
 test('entry loads',()=>{assert.equal(entry.id,'google-workspace');assert.equal(typeof entry.register,'function')});
 test('all supported tools register when their services are enabled',async()=>assert.deepEqual((await fx()).ts.map(x=>x.name),names));
 test('manifest parity',async()=>{const f=await fx(),m=JSON.parse(await readFile(path.join(ROOT,'openclaw.plugin.json')));assert.equal(m.id,entry.id);assert.deepEqual(f.ts.map(x=>x.name).sort(),m.contracts.tools.sort())});
@@ -92,8 +92,9 @@ test('account denial before subprocess',async()=>{const f=await fx();await asser
 test('auth status argv/result',async()=>{const f=await fx(),x=await f.ts[1].execute('x',{account:A});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['--client','client-name','auth','status','--account',A,'--readonly','--json','--no-input'])});
 test('gmail argv/result',async()=>{const f=await fx(),x=await f.ts[2].execute('x',{account:A,query:'q'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['--client','client-name','gmail','search','q','--account',A,'--max','50','--wrap-untrusted','--readonly','--json','--no-input'])});
 test('gmail send argv/result',async()=>{const f=await fx(),x=await f.ts[3].execute('x',{account:A,to:'to@example.com',subject:'Subject',body:'Body',cc:'cc@example.com',bcc:'bcc@example.com'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['--client','client-name','gmail','send','--to','to@example.com','--subject','Subject','--body','Body','--cc','cc@example.com','--bcc','bcc@example.com','--account',A,'--json','--no-input'])});
-test('calendar argv/result',async()=>{const f=await fx(),x=await f.ts[4].execute('x',{account:A,calendarId:'primary',from:'a',to:'b'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['--client','client-name','calendar','events','primary','--from','a','--to','b','--max','100','--wrap-untrusted','--account',A,'--readonly','--json','--no-input'])});
-test('drive argv/result',async()=>{const f=await fx(),x=await f.ts[5].execute('x',{account:A,query:'q'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['--client','client-name','drive','search','q','--account',A,'--max','50','--wrap-untrusted','--readonly','--json','--no-input'])});
+test('gmail draft argv/result and no send',async()=>{const f=await fx(),x=await f.ts[4].execute('x',{account:A,to:'to@example.com',subject:'Subject',body:'Body',cc:'cc@example.com',bcc:'bcc@example.com'});assert.match(x.content[0].text,/ok/);const argv=(await av(f))[0];assert.deepEqual(argv,['--client','client-name','gmail','drafts','create','--to','to@example.com','--subject','Subject','--body','Body','--cc','cc@example.com','--bcc','bcc@example.com','--account',A,'--json','--no-input']);assert.equal(argv.includes('send'),false)});
+test('calendar argv/result',async()=>{const f=await fx(),x=await f.ts[5].execute('x',{account:A,calendarId:'primary',from:'a',to:'b'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['--client','client-name','calendar','events','primary','--from','a','--to','b','--max','100','--wrap-untrusted','--account',A,'--readonly','--json','--no-input'])});
+test('drive argv/result',async()=>{const f=await fx(),x=await f.ts[6].execute('x',{account:A,query:'q'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['--client','client-name','drive','search','q','--account',A,'--max','50','--wrap-untrusted','--readonly','--json','--no-input'])});
 test('wrong method true no consume',async()=>{const f=await fx();await f.ts[0].execute('x',{account:A});assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32),'POST')).ret,true);assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c')).status,200)});
 test('error consumes once',async()=>{const f=await fx();await f.ts[0].execute('x',{account:A});assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&error=x')).status,400);assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c')).status,400)});
 test('missing code consumes',async()=>{const f=await fx();await f.ts[0].execute('x',{account:A});assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32))).status,400);assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c')).status,400)});
@@ -118,6 +119,8 @@ test('Gmail send description carries routing, preview, confirmation and receipt 
   assert.match(send.description,/provider receipt\/message ID/);
   assert.match(send.description,/wrong send/);
 });
+test('Gmail draft description states plain-text draft-only no-send behavior',async()=>{const draft=(await fx()).ts.find(tool=>tool.name==='google_workspace_gmail_draft_create');assert.match(draft.description,/plain-text Gmail draft/);assert.match(draft.description,/creates a draft only and does not send/)});
+test('Gmail draft validates bounded message fields before subprocess',async()=>{const f=await fx(),draft=f.ts.find(tool=>tool.name==='google_workspace_gmail_draft_create');for(const params of [{account:A,to:' ',subject:'Subject',body:'Body'},{account:A,to:'to@example.com',subject:'Subject',body:'x'.repeat(10001)},{account:'bad@example.com',to:'to@example.com',subject:'Subject',body:'Body'}]) await assert.rejects(draft.execute('x',params),/bounded nonempty string|not allowed/);assert.deepEqual(await av(f),[])});
 test('origin validation',()=>assert.throws(()=>validate({publicOrigin:'http://x',keyringPassword:'test-pass',allowedAccounts:[A],serviceAccess:{gmail:'read'}})));
 
 test('OAuth start only accepts account, even without client-side schema enforcement', async () => {
@@ -154,7 +157,7 @@ test('all-read OAuth derives services from settings in catalog order, including 
 });
 
 test('Gmail write uses read-send and no wider Gmail scope', async () => {
-  await assertOAuth(await fx({ gmail: 'write' }), ['--services','gmail','--gmail-scope','read-send'], ['gmail']);
+  await assertOAuth(await fx({ gmail: 'write' }), ['--services','gmail','--gmail-scope','read-send',...extraScopes('gmail.compose')], ['gmail']);
 });
 
 test('mixed OAuth persists the exact start policy through callback under different settings', async () => {
@@ -174,7 +177,7 @@ test('mixed OAuth persists the exact start policy through callback under differe
   await assertOAuth(f, [
     '--services','gmail,drive,photos','--gmail-scope','read-send','--drive-scope','readonly',
     '--photos-scope','readonly','--extra-scopes',
-    'https://www.googleapis.com/auth/calendar.readonly,https://www.googleapis.com/auth/documents.readonly',
+    'https://www.googleapis.com/auth/calendar.readonly,https://www.googleapis.com/auth/documents.readonly,https://www.googleapis.com/auth/gmail.compose',
   ], ['gmail','calendar','drive','docs','photos'], getCallbackRoute);
 });
 
@@ -205,17 +208,17 @@ test('mixed OAuth substitutes each probed readonly scope for write-capable prese
       'classroom.rosters.readonly', 'classroom.topics.readonly', 'documents.readonly', 'presentations.readonly',
       'contacts.other.readonly', 'contacts.readonly', 'directory.readonly', 'tasks.readonly', 'spreadsheets.readonly',
       'forms.body.readonly', 'forms.responses.readonly', 'meetings.space.readonly', 'script.deployments.readonly',
-      'script.projects.readonly', 'webmasters.readonly',
+      'script.projects.readonly', 'webmasters.readonly', 'gmail.compose',
     ),
   ]);
 });
 
 test('People search obtains read-only directory access with the profile scope', () => {
-  const extra = ['--extra-scopes', 'https://www.googleapis.com/auth/directory.readonly'];
+  const extra = (...scopes) => ['--extra-scopes', scopes.map(scope => 'https://www.googleapis.com/auth/' + scope).join(',')];
   assert.deepEqual(validate({ allowedAccounts: [A], serviceAccess: { people: 'read' } }).scopeArgv,
-    ['--services','people','--readonly',...extra]);
+    ['--services','people','--readonly',...extra('directory.readonly')]);
   assert.deepEqual(validate({ allowedAccounts: [A], serviceAccess: { people: 'read', gmail: 'write' } }).scopeArgv,
-    ['--services','gmail,people','--gmail-scope','read-send',...extra]);
+    ['--services','gmail,people','--gmail-scope','read-send',...extra('directory.readonly','gmail.compose')]);
   assert.deepEqual(validate({ allowedAccounts: [A], serviceAccess: { people: 'read', contacts: 'write' } }).scopeArgv,
     ['--services','contacts,people']);
 });
@@ -238,15 +241,15 @@ test('tool registration respects off, read and Gmail write', async () => {
   assert.deepEqual(await registered({ gmail: 'off', calendar: 'off', youtube: 'read' }), oauthTools);
   assert.deepEqual(await registered({ gmail: 'read' }), [...oauthTools, 'google_workspace_gmail_search']);
   assert.deepEqual(await registered({ gmail: 'write' }),
-    [...oauthTools, 'google_workspace_gmail_search', 'google_workspace_gmail_send']);
+    [...oauthTools, 'google_workspace_gmail_search', 'google_workspace_gmail_send', 'google_workspace_gmail_draft_create']);
   assert.deepEqual(await registered({ chat: 'read', driveactivity: 'read' }),
     [...oauthTools, 'google_workspace_drive_activity_query', 'google_workspace_chat_list_spaces',
       'google_workspace_chat_list_messages', 'google_workspace_chat_list_thread_messages']);
   const allWrites = Object.fromEntries([...writable].map(service => [service, 'write']));
-  assert.deepEqual(await registered({ ...allRead, ...allWrites, gmail: 'read' }), names.filter(name => !name.endsWith('_send')));
+  assert.deepEqual(await registered({ ...allRead, ...allWrites, gmail: 'read' }), names.filter(name => !name.endsWith('_send') && name !== 'google_workspace_gmail_draft_create'));
   for (const service of writable) {
     const readTools = await registered({ [service]: 'read' });
-    const expected = service === 'gmail' ? [...readTools, 'google_workspace_gmail_send'] : readTools;
+    const expected = service === 'gmail' ? [...readTools, 'google_workspace_gmail_send', 'google_workspace_gmail_draft_create'] : readTools;
     assert.deepEqual(await registered({ [service]: 'write' }), expected, service);
   }
 });
@@ -298,7 +301,7 @@ test('schema and runtime reject unknown, unavailable and misleading service mode
     const configWithWrite = { ...config, serviceAccess: { [service]: 'write' } };
     assert.ok(checkSchema(configWithWrite), service);
     const { scopeArgv } = validate(configWithWrite);
-    assert.deepEqual(scopeArgv, ['--services', service, ...(service === 'gmail' ? ['--gmail-scope', 'read-send'] : [])]);
+    assert.deepEqual(scopeArgv, ['--services', service, ...(service === 'gmail' ? ['--gmail-scope', 'read-send', '--extra-scopes', 'https://www.googleapis.com/auth/gmail.compose'] : [])]);
   }
   for (const service of ['groups', 'keep', 'admin']) {
     assert.throws(() => validate({ ...config, serviceAccess: { [service]: 'read' } }), /requires service-account auth with domain-wide delegation/);

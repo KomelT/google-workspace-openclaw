@@ -85,8 +85,11 @@ export function validateServiceAccess(input) {
             }
         }
         scopeArgv.push('--services', cliServices.join(','));
-        if (services.includes('gmail'))
+        if (services.includes('gmail')) {
             scopeArgv.push('--gmail-scope', access.gmail === 'write' ? 'read-send' : 'readonly');
+            if (access.gmail === 'write')
+                extraScopes.add('gmail.compose');
+        }
         if (cliServices.some(driveBacked)) {
             if (driveRead)
                 scopeArgv.push('--drive-scope', 'readonly');

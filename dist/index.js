@@ -150,7 +150,10 @@ catch {
 else
     err = Buffer.concat([err, d]); }; cp.stdout.on('data', (d) => add('o', d)); cp.stderr.on('data', (d) => add('e', d)); const timer = setTimeout(() => { timedOut = true; cp.kill('SIGKILL'); }, cfg.timeoutMs); cp.on('error', () => finish({ code: null, stdout: '', stderr: '', timedOut: false, overflow: false, spawnError: true })); cp.on('close', (code) => finish({ code, stdout: out.toString(), stderr: err.toString(), timedOut, overflow, spawnError: false })); }); }
 const schema = (properties, required) => ({ type: 'object', additionalProperties: false, properties, required });
-export const writeArgv = { gmailSend: (to, subject, body, account, cc, bcc) => ['gmail', 'send', '--to', to, '--subject', subject, '--body', body, ...(cc ? ['--cc', cc] : []), ...(bcc ? ['--bcc', bcc] : []), '--account', account, '--json', '--no-input'], };
+export const writeArgv = {
+    gmailSend: (to, subject, body, account, cc, bcc) => ['gmail', 'send', '--to', to, '--subject', subject, '--body', body, ...(cc ? ['--cc', cc] : []), ...(bcc ? ['--bcc', bcc] : []), '--account', account, '--json', '--no-input'],
+    gmailDraftCreate: (to, subject, body, account, cc, bcc) => ['gmail', 'drafts', 'create', '--to', to, '--subject', subject, '--body', body, ...(cc ? ['--cc', cc] : []), ...(bcc ? ['--bcc', bcc] : []), '--account', account, '--json', '--no-input'],
+};
 export const readArgv = {
     authStatus: (account) => ['auth', 'status', '--account', account, '--readonly', '--json', '--no-input'],
     gmailSearch: (query, account) => ['gmail', 'search', query, '--account', account, '--max', '50', '--wrap-untrusted', '--readonly', '--json', '--no-input'],
@@ -293,9 +296,14 @@ const entry = definePluginEntry({
         tool('google_workspace_auth_status', schema({ account: { type: 'string' } }, ['account']), p => call(readArgv.authStatus(account(p.account))), 'Check the exact allowed Google Workspace account before account-scoped work; never substitute or guess an account.');
         if (enabled('gmail'))
             tool('google_workspace_gmail_search', schema({ account: { type: 'string' }, query: { type: 'string', minLength: 1 } }, ['account', 'query']), p => call(readArgv.gmailSearch(String(p.query), account(p.account))));
-        if (cfg.serviceAccess.gmail === 'write')
-            tool('google_workspace_gmail_send', schema({ account: { type: 'string' }, to: { type: 'string', minLength: 1, maxLength: 10000 }, subject: { type: 'string', minLength: 1, maxLength: 10000 }, body: { type: 'string', minLength: 1, maxLength: 10000 }, cc: { type: 'string', minLength: 1, maxLength: 10000 }, bcc: { type: 'string', minLength: 1, maxLength: 10000 } }, ['account', 'to', 'subject', 'body']), p => { const bounded = (x, n) => { if (typeof x !== 'string' || !x.trim() || x.length > 10000)
-                throw new Error(n + ' must be a bounded nonempty string'); return x; }; return call(writeArgv.gmailSend(bounded(p.to, 'to'), bounded(p.subject, 'subject'), bounded(p.body, 'body'), account(p.account), p.cc === undefined ? undefined : bounded(p.cc, 'cc'), p.bcc === undefined ? undefined : bounded(p.bcc, 'bcc'))); }, 'Send Gmail only for an explicit email request, from the exact allowed and authenticated account to exact recipients. Before invocation, show account/from, to, cc/bcc, subject, and full body, then obtain explicit confirmation for that exact preview; any change requires confirmation again. Treat the returned provider receipt/message ID as the send result, never claim success for unknown or unverified status, and disclose any wrong send plainly.');
+        if (cfg.serviceAccess.gmail === 'write') {
+            const gmailMessageSchema = schema({ account: { type: 'string' }, to: { type: 'string', minLength: 1, maxLength: 10000 }, subject: { type: 'string', minLength: 1, maxLength: 10000 }, body: { type: 'string', minLength: 1, maxLength: 10000 }, cc: { type: 'string', minLength: 1, maxLength: 10000 }, bcc: { type: 'string', minLength: 1, maxLength: 10000 } }, ['account', 'to', 'subject', 'body']);
+            const bounded = (x, n) => { if (typeof x !== 'string' || !x.trim() || x.length > 10000)
+                throw new Error(n + ' must be a bounded nonempty string'); return x; };
+            const messageArgs = (p, argv) => argv(bounded(p.to, 'to'), bounded(p.subject, 'subject'), bounded(p.body, 'body'), account(p.account), p.cc === undefined ? undefined : bounded(p.cc, 'cc'), p.bcc === undefined ? undefined : bounded(p.bcc, 'bcc'));
+            tool('google_workspace_gmail_send', gmailMessageSchema, p => call(messageArgs(p, writeArgv.gmailSend)), 'Send Gmail only for an explicit email request, from the exact allowed and authenticated account to exact recipients. Before invocation, show account/from, to, cc/bcc, subject, and full body, then obtain explicit confirmation for that exact preview; any change requires confirmation again. Treat the returned provider receipt/message ID as the send result, never claim success for unknown or unverified status, and disclose any wrong send plainly.');
+            tool('google_workspace_gmail_draft_create', gmailMessageSchema, p => call(messageArgs(p, writeArgv.gmailDraftCreate)), 'Create a plain-text Gmail draft only for the exact allowed account and recipients. This tool creates a draft only and does not send the message. Show account/from, to, cc/bcc, subject, and full body before invocation, and treat the returned provider draft ID as the result.');
+        }
         if (enabled('calendar'))
             tool('google_workspace_calendar_events', schema({ account: { type: 'string' }, calendarId: { type: 'string', minLength: 1 }, from: { type: 'string' }, to: { type: 'string' } }, ['account', 'calendarId', 'from', 'to']), p => call(readArgv.calendarEvents(String(p.calendarId), String(p.from), String(p.to), account(p.account))));
         if (enabled('drive'))
