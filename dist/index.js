@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import { definePluginEntry } from 'openclaw/plugin-sdk/plugin-entry';
 import { jsonResult } from 'openclaw/plugin-sdk/core';
@@ -10,6 +11,7 @@ export const CALLBACK_PATH = '/plugins/google-workspace/oauth/callback';
 export const TTL_MS = 10 * 60_000;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const STATE = /^[A-Za-z0-9_-]{20,256}$/;
+const MANUAL_STATE_FILE = /^oauth-manual-state-[A-Za-z0-9_-]{20,256}\.json$/;
 const CONFIG_KEYS = new Set([
     'gogBinary', 'gogHome', 'oauthClient', 'keyringPassword', 'publicOrigin',
     'allowedAccounts', 'serviceAccess', 'timeoutMs', 'maxOutputBytes',
@@ -90,6 +92,29 @@ export class StateStore {
                 await fs.rm(f, { force: true }).catch(() => { });
             }
         } }
+}
+export async function clearGogManualOauthStates(home) {
+    const dir = home ? path.join(home, 'config') : path.join(os.homedir(), '.config', 'gogcli');
+    let names;
+    try {
+        names = await fs.readdir(dir);
+    }
+    catch (error) {
+        if (error?.code === 'ENOENT')
+            return;
+        throw new Error('OAuth state could not be reset');
+    }
+    try {
+        await Promise.all(names.filter(name => MANUAL_STATE_FILE.test(name)).map(async (name) => {
+            const file = path.join(dir, name);
+            const stat = await fs.lstat(file);
+            if (stat.isFile() || stat.isSymbolicLink())
+                await fs.rm(file, { force: true });
+        }));
+    }
+    catch {
+        throw new Error('OAuth state could not be reset');
+    }
 }
 const CREDENTIAL_ENV_OVERRIDES = new Set([
     'GOG_ACCESS_TOKEN', 'GOG_ACCOUNT', 'GOG_CLIENT', 'GOG_AUTH_MODE', 'GOOGLE_APPLICATION_CREDENTIALS',
@@ -241,7 +266,11 @@ const entry = definePluginEntry({
                     '--no-input', '--json',
                 ],
             };
+            await store.cleanup();
+            await clearGogManualOauthStates(home);
             const j = parseResult(await runAuth(request, ['--step', '1']));
+            if (j?.state_reused === true)
+                throw new Error('OAuth start reused an existing state');
             const raw = j?.auth_url;
             if (typeof raw !== 'string' || !URL.canParse(raw))
                 throw new Error('OAuth start returned invalid URL');

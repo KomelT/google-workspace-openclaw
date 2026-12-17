@@ -16,6 +16,8 @@ Put the Gateway behind a reverse proxy/TLS route forwarding this exact path. Ens
 
 Plugin settings control authorization. Call `google_workspace_oauth_start` with only `{"account":"user@example.com"}`. The plugin derives the policy from `serviceAccess` in fixed catalog order and stores the exact CLI arguments for the single-use callback. Enable at least one ordinary OAuth service. Omitted services default to `off`.
 
+Every request for an authorization link must call `google_workspace_oauth_start` again. The plugin clears only gog's pending manual OAuth state files before step 1 and rejects `state_reused=true`, so each returned link has a fresh, short-lived, single-use state. Never resend a previously returned authorization URL.
+
 | Settings entries | Access |
 | --- | --- |
 | Gmail | `off`, `read`, or `write`. Write requests Gmail read and send scopes (`read-send`) and enables `google_workspace_gmail_send`. |

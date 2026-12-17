@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,chmod,readFile,rm} from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
-import entry,{CALLBACK_PATH,StateStore,validate} from '../dist/index.js';
+import entry,{CALLBACK_PATH,StateStore,clearGogManualOauthStates,validate} from '../dist/index.js';
 const HERE=path.dirname(fileURLToPath(import.meta.url));
 const ROOT=path.resolve(HERE,'..');
 const A='owner@example.com';
@@ -33,7 +33,12 @@ if (Object.keys(process.env).some(name => forbidden.has(name.toUpperCase()) &&
     name !== 'GOG_HOME' && name !== 'GOG_KEYRING_PASSWORD') ||
     !process.env.PATH || !process.env.GOG_KEYRING_PASSWORD) process.exit(3);
 fs.appendFileSync(path.join(process.env.GOG_HOME,'argv.log'),JSON.stringify(argv)+'\\n');
-if(a[0]==='auth'&&a[1]==='add'&&a.includes('--step')&&a[a.indexOf('--step')+1]==='1') fs.writeSync(1,JSON.stringify({auth_url:'https://accounts.google.com/o/oauth2/auth?state='+'S'.repeat(32)+'&client_id=x'}));
+if(a[0]==='auth'&&a[1]==='add'&&a.includes('--step')&&a[a.indexOf('--step')+1]==='1') {
+  const countFile=path.join(process.env.GOG_HOME,'oauth-count'), count=fs.existsSync(countFile)?Number(fs.readFileSync(countFile,'utf8')):0;
+  fs.writeFileSync(countFile,String(count+1));
+  const state=String.fromCharCode(83+count).repeat(32);
+  fs.writeSync(1,JSON.stringify({auth_url:'https://accounts.google.com/o/oauth2/auth?state='+state+'&client_id=x',state_reused:fs.existsSync(path.join(process.env.GOG_HOME,'REUSE'))}));
+}
 else if(fs.existsSync(path.join(process.env.GOG_HOME,'FAIL'))) {
   fs.writeSync(2,'private gog error with authorization code');
   process.exit(2);
@@ -62,7 +67,18 @@ test('all supported tools register when their services are enabled',async()=>ass
 test('manifest parity',async()=>{const f=await fx(),m=JSON.parse(await readFile(path.join(ROOT,'openclaw.plugin.json')));assert.equal(m.id,entry.id);assert.deepEqual(f.ts.map(x=>x.name).sort(),m.contracts.tools.sort())});
 test('route exact auth match',async()=>{const f=await fx();assert.deepEqual([f.r.path,f.r.auth,f.r.match],[CALLBACK_PATH,'plugin','exact'])});
 test('network provenance',async()=>assert.ok((await fx()).ts.every(x=>x.resultContentSource==='network')));
-test('oauth URL state',async()=>{const f=await fx(),x=await f.ts[0].execute('x',{account:A});assert.match(x.content[0].text,/accounts.google.com/);assert.match(x.content[0].text,/S{32}/)});
+test('oauth URL state',async()=>{const f=await fx(),x=await f.ts[0].execute('x',{account:A}),j=JSON.parse(x.content[0].text);assert.match(j.url,/accounts.google.com/);assert.match(new URL(j.url).searchParams.get('state'),/^[A-Za-z0-9_-]{32}$/)});
+test('every OAuth start returns a fresh state',async()=>{
+  const f=await fx(), first=JSON.parse((await f.ts[0].execute('x',{account:A})).content[0].text), second=JSON.parse((await f.ts[0].execute('x',{account:A})).content[0].text);
+  assert.notEqual(new URL(first.url).searchParams.get('state'),new URL(second.url).searchParams.get('state'));
+});
+test('OAuth start rejects gog state reuse',async()=>{const f=await fx();await writeFile(path.join(f.d,'REUSE'),'1');await assert.rejects(f.ts[0].execute('x',{account:A}),/reused an existing state/)});
+test('manual OAuth cleanup removes only matching state files',async()=>{
+  const d=await mkdtemp(path.join(os.tmpdir(),'gw-clean-'));tmp.push(d);const config=path.join(d,'config');
+  await import('node:fs/promises').then(x=>x.mkdir(config,{recursive:true}));
+  const state=path.join(config,'oauth-manual-state-'+'A'.repeat(32)+'.json'),keep=path.join(config,'config.json');await writeFile(state,'{}');await writeFile(keep,'{}');
+  await clearGogManualOauthStates(d);await assert.rejects(readFile(state),{code:'ENOENT'});assert.equal(await readFile(keep,'utf8'),'{}');
+});
 test('callback returns a generic response for an invalid path, state or URL', async () => {
   const f = await fx();
   for (const url of [CALLBACK_PATH + '?state=bad', '/wrong?state=' + STATE, 'https://[?code=fake-code']) {
@@ -84,7 +100,7 @@ test('missing code consumes',async()=>{const f=await fx();await f.ts[0].execute(
 test('step2 failure',async()=>{const f=await fx();await writeFile(path.join(f.d,'FAIL'),'1');try{await f.ts[0].execute('x',{account:A});const r=await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c');assert.equal(r.status,502);assert.equal(r.body,'<h1>Prijava ni uspela / Sign-in failed</h1>')}finally{await rm(path.join(f.d,'FAIL'),{force:true})}});
 test('replay rejection',async()=>{const f=await fx();await f.ts[0].execute('x',{account:A});await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c');assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c')).status,400)});
 
-test('metadata',async()=>{const p=JSON.parse(await readFile(path.join(ROOT,'package.json')));assert.equal(p.version,'0.2.0');assert.equal(p.name,'@podjetni-si/google-workspace');assert.equal(p.openclaw.extensions[0],'./dist/index.js')});
+test('metadata',async()=>{const p=JSON.parse(await readFile(path.join(ROOT,'package.json')));assert.equal(p.version,'0.2.1');assert.equal(p.name,'@podjetni-si/google-workspace');assert.equal(p.openclaw.extensions[0],'./dist/index.js')});
 test('schemas strict',async()=>{const f=await fx();assert.equal(f.ts[0].parameters.additionalProperties,false);assert.equal(f.ts[1].parameters.additionalProperties,false)});
 test('security headers',async()=>{const f=await fx(),x=await rq(f.r,CALLBACK_PATH);assert.equal(x.headers['x-content-type-options'],'nosniff');assert.equal(x.headers['content-security-policy'],"default-src 'none'; frame-ancestors 'none'")});
 test('callback returns true invalid',async()=>{const f=await fx();assert.equal((await rq(f.r,CALLBACK_PATH+'?state=bad')).ret,true)});

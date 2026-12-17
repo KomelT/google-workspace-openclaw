@@ -47,6 +47,7 @@ export declare class StateStore {
     take(s: string): Promise<Pending | null>;
     cleanup(now?: number): Promise<void>;
 }
+export declare function clearGogManualOauthStates(home?: string): Promise<void>;
 type Run = {
     code: number | null;
     stdout: string;

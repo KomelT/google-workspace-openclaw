@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { spawn } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import { definePluginEntry, type OpenClawPluginApi, type AnyAgentTool } from 'openclaw/plugin-sdk/plugin-entry';
 import { jsonResult } from 'openclaw/plugin-sdk/core';
@@ -11,6 +12,7 @@ export const CALLBACK_PATH = '/plugins/google-workspace/oauth/callback';
 export const TTL_MS = 10 * 60_000;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const STATE = /^[A-Za-z0-9_-]{20,256}$/;
+const MANUAL_STATE_FILE = /^oauth-manual-state-[A-Za-z0-9_-]{20,256}\.json$/;
 export type Config = {
   gogBinary?: string;
   gogHome?: string;
@@ -70,6 +72,22 @@ export class StateStore {
   async put(p:Pending){ await this.init(); const f=this.file(p.state), t=f+'.tmp-'+randomBytes(12).toString('hex'); await fs.writeFile(t,JSON.stringify(p),{mode:0o600}); await fs.rename(t,f); }
   async take(s:string){ if(!STATE.test(s)) return null; await this.init(); const f=this.file(s), c=f+'.claim-'+randomBytes(12).toString('hex'); try { await fs.lstat(f); await fs.rename(f,c); const st=await fs.lstat(c); if(!st.isFile()) throw new Error('not regular'); const p=JSON.parse(await fs.readFile(c,'utf8')) as Pending; await fs.rm(c,{force:true}); return Date.now()-p.created<=TTL_MS?p:null; } catch { try{await fs.rm(c,{force:true})}catch{} return null; } }
   async cleanup(now=Date.now()){ await this.init(); for(const n of await fs.readdir(this.dir())) if(n.endsWith('.json')||n.includes('.claim-')) { const f=path.join(this.dir(),n); try { const st=await fs.lstat(f); if(!st.isFile()){await fs.rm(f,{force:true});continue} const p=JSON.parse(await fs.readFile(f,'utf8')); if(!p.created||now-p.created>TTL_MS) await fs.rm(f,{force:true}); } catch { await fs.rm(f,{force:true}).catch(()=>{}); } } }
+}
+export async function clearGogManualOauthStates(home?: string) {
+  const dir = home ? path.join(home, 'config') : path.join(os.homedir(), '.config', 'gogcli');
+  let names: string[];
+  try { names = await fs.readdir(dir); }
+  catch (error: any) {
+    if (error?.code === 'ENOENT') return;
+    throw new Error('OAuth state could not be reset');
+  }
+  try {
+    await Promise.all(names.filter(name => MANUAL_STATE_FILE.test(name)).map(async name => {
+      const file = path.join(dir, name);
+      const stat = await fs.lstat(file);
+      if (stat.isFile() || stat.isSymbolicLink()) await fs.rm(file, { force: true });
+    }));
+  } catch { throw new Error('OAuth state could not be reset'); }
 }
 type Run = { code:number|null; stdout:string; stderr:string; timedOut:boolean; overflow:boolean; spawnError:boolean };
 const CREDENTIAL_ENV_OVERRIDES = new Set([
@@ -195,7 +213,10 @@ const entry = definePluginEntry({
           '--no-input', '--json',
         ],
       };
+      await store.cleanup();
+      await clearGogManualOauthStates(home);
       const j = parseResult(await runAuth(request, ['--step', '1']));
+      if (j?.state_reused === true) throw new Error('OAuth start reused an existing state');
       const raw: unknown = j?.auth_url;
       if (typeof raw !== 'string' || !URL.canParse(raw)) throw new Error('OAuth start returned invalid URL');
       const u = new URL(raw);
