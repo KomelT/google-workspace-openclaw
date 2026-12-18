@@ -411,10 +411,6 @@
       "serviceAccess"
     ]
   },
-  "compat": {
-    "pluginApi": ">=1.0.0",
-    "minGatewayVersion": "2026.12.1"
-  },
   "configContracts": {
     "secretInputs": {
       "paths": [
