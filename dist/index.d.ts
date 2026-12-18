@@ -25,17 +25,17 @@ export type Pending = AuthRequest & {
     readonly created: number;
 };
 export declare function validate(c?: Config): {
-    gogBinary?: string;
-    gogHome?: string;
-    keyringPassword?: string;
     oauthClient: string;
     allowedAccounts: string[];
     serviceAccess: Readonly<ServiceAccess>;
-    oauthServices: readonly ("admin" | "ads" | "adsense" | "analytics" | "appscript" | "calendar" | "chat" | "classroom" | "contacts" | "docs" | "drive" | "driveactivity" | "drivelabels" | "forms" | "gmail" | "groups" | "keep" | "meet" | "people" | "photos" | "photospicker" | "searchconsole" | "sheets" | "sites" | "slides" | "tasks" | "youtube")[];
+    oauthServices: readonly ("drive" | "gmail" | "calendar" | "chat" | "classroom" | "driveactivity" | "drivelabels" | "docs" | "slides" | "contacts" | "tasks" | "sheets" | "people" | "forms" | "sites" | "meet" | "appscript" | "analytics" | "searchconsole" | "youtube" | "photos" | "adsense" | "ads" | "photospicker" | "groups" | "keep" | "admin")[];
     scopeArgv: readonly string[];
     publicOrigin: string;
     timeoutMs: number;
     maxOutputBytes: number;
+    gogBinary?: string;
+    gogHome?: string;
+    keyringPassword?: string;
 };
 export declare class StateStore {
     private readonly root;
@@ -56,7 +56,7 @@ type Run = {
     overflow: boolean;
     spawnError: boolean;
 };
-export declare function run(bin: string, args: string[], cfg: ReturnType<typeof validate>): Promise<Run>;
+export declare function run(bin: string, args: string[], cfg: ReturnType<typeof validate>, signal?: AbortSignal): Promise<Run>;
 export declare const writeArgv: {
     gmailSend: (to: string, subject: string, body: string, account: string, cc?: string, bcc?: string) => string[];
     gmailDraftCreate: (to: string, subject: string, body: string, account: string, cc?: string, bcc?: string) => string[];

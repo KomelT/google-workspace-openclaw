@@ -106,7 +106,37 @@ function gogEnvironment(home: string | undefined, keyringPassword: string): Node
   return env;
 }
 
-export function run(bin:string,args:string[],cfg:ReturnType<typeof validate>):Promise<Run>{ const keyringPassword=cfg.keyringPassword??getPreparedPluginSecretInput('google-workspace','keyringPassword').value??process.env.GOG_KEYRING_PASSWORD;if(!keyringPassword) return Promise.reject(new Error('keyringPassword is unavailable'));return new Promise(resolve=>{ let settled=false, out=Buffer.alloc(0),err=Buffer.alloc(0), timedOut=false,overflow=false; let cp; try{cp=spawn(bin,args,{env:gogEnvironment(cfg.gogHome,keyringPassword),stdio:['ignore','pipe','pipe']});}catch{resolve({code:null,stdout:'',stderr:'',timedOut:false,overflow:false,spawnError:true});return} const finish=(x:Run)=>{if(settled)return;settled=true;clearTimeout(timer);resolve(x)}; const add=(which:'o'|'e',d:Buffer)=>{if(settled)return; const total=out.length+err.length+d.length;if(total>cfg.maxOutputBytes){overflow=true;cp.kill('SIGKILL');return}if(which==='o')out=Buffer.concat([out,d]);else err=Buffer.concat([err,d])}; cp.stdout.on('data',(d:Buffer)=>add('o',d));cp.stderr.on('data',(d:Buffer)=>add('e',d));const timer=setTimeout(()=>{timedOut=true;cp.kill('SIGKILL')},cfg.timeoutMs);cp.on('error',()=>finish({code:null,stdout:'',stderr:'',timedOut:false,overflow:false,spawnError:true}));cp.on('close',(code:number|null)=>finish({code,stdout:out.toString(),stderr:err.toString(),timedOut,overflow,spawnError:false})); }); }
+function abortError(signal: AbortSignal) {
+  return signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
+}
+export function run(bin:string,args:string[],cfg:ReturnType<typeof validate>,signal?:AbortSignal):Promise<Run>{
+  const keyringPassword=cfg.keyringPassword??getPreparedPluginSecretInput('google-workspace','keyringPassword').value??process.env.GOG_KEYRING_PASSWORD;
+  if(!keyringPassword) return Promise.reject(new Error('keyringPassword is unavailable'));
+  if(signal?.aborted) return Promise.reject(abortError(signal));
+  return new Promise((resolve,reject)=>{
+    let settled=false, abortRequested=false, out=Buffer.alloc(0),err=Buffer.alloc(0), timedOut=false,overflow=false;
+    let cp;
+    try { cp=spawn(bin,args,{env:gogEnvironment(cfg.gogHome,keyringPassword),stdio:['ignore','pipe','pipe']}); }
+    catch { resolve({code:null,stdout:'',stderr:'',timedOut:false,overflow:false,spawnError:true}); return; }
+    let timer: ReturnType<typeof setTimeout>;
+    const cleanup=()=>signal?.removeEventListener('abort', onAbort);
+    const finish=(x:Run)=>{if(settled)return;settled=true;clearTimeout(timer);cleanup();if(abortRequested)reject(abortError(signal!));else resolve(x)};
+    const onAbort=()=>{if(settled||abortRequested)return;abortRequested=true;try{cp.kill('SIGKILL')}catch{}};
+    const add=(which:'o'|'e',d:Buffer)=>{
+      if(settled)return;
+      const total=out.length+err.length+d.length;
+      if(total>cfg.maxOutputBytes){overflow=true;cp.kill('SIGKILL');return}
+      if(which==='o')out=Buffer.concat([out,d]);else err=Buffer.concat([err,d]);
+    };
+    cp.stdout.on('data',(d:Buffer)=>add('o',d));
+    cp.stderr.on('data',(d:Buffer)=>add('e',d));
+    cp.on('error',()=>{if(!abortRequested) finish({code:null,stdout:'',stderr:'',timedOut:false,overflow:false,spawnError:true})});
+    cp.on('close',(code:number|null)=>finish({code,stdout:out.toString(),stderr:err.toString(),timedOut,overflow,spawnError:false}));
+    timer=setTimeout(()=>{timedOut=true;cp.kill('SIGKILL')},cfg.timeoutMs);
+    signal?.addEventListener('abort',onAbort,{once:true});
+    if(signal?.aborted) onAbort();
+  });
+}
 const schema=(properties:Record<string,unknown>,required:string[])=>({type:'object',additionalProperties:false,properties,required});
 export const writeArgv = {
   gmailSend: (to:string,subject:string,body:string,account:string,cc?:string,bcc?:string) => ['gmail','send','--to',to,'--subject',subject,'--body',body,...(cc?['--cc',cc]:[]),...(bcc?['--bcc',bcc]:[]),'--account',account,'--json','--no-input'],
@@ -128,6 +158,7 @@ export const readArgv = {
   chatMessages: (space:string,account:string) => ['chat','messages','list',space,'--account',account,'--max','100','--wrap-untrusted','--readonly','--json','--no-input'],
   chatThread: (space:string,thread:string,account:string) => ['chat','messages','list',space,'--thread',thread,'--account',account,'--max','100','--wrap-untrusted','--readonly','--json','--no-input'],
 };
+
 const ok=(x:unknown)=>jsonResult(x);
 const entry = definePluginEntry({
   id: 'google-workspace',
@@ -149,8 +180,8 @@ const entry = definePluginEntry({
       if (r.code !== 0) throw new Error('operation failed');
       try { return JSON.parse(r.stdout); } catch { throw new Error('invalid gog JSON'); }
     };
-    const runGog = (binary: string, args: string[], client: string, gogHome: string | undefined) =>
-      run(binary, ['--client', client, ...args], { ...cfg, gogHome });
+    const runGog = (binary: string, args: string[], client: string, gogHome: string | undefined, signal?: AbortSignal) =>
+      run(binary, ['--client', client, ...args], { ...cfg, gogHome }, signal);
     const call = async (args: string[]) => parseResult(await runGog(bin, args, cfg.oauthClient, home));
     const runAuth = (request: AuthRequest, stepArgs: string[]) =>
       runGog(request.bin, [...request.argv, ...stepArgs], request.client, request.home);
