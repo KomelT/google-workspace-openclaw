@@ -82,7 +82,19 @@ jobs:
           export CLAWHUB_CONFIG_PATH="$state_dir/config.json"
           cleanup_clawhub() { rm -rf "$state_dir"; }
           trap cleanup_clawhub EXIT
-          npx --yes clawhub@0.28.0 --no-input login --token "$CLAWHUB_TOKEN"
+           npx --yes clawhub@0.28.0 --no-input login --token "$CLAWHUB_TOKEN"
+          publisher_out="$state_dir/publisher.stdout"
+          publisher_err="$state_dir/publisher.stderr"
+          set +e
+          npx --yes clawhub@0.28.0 publisher create podjetni-si --display-name "Podjetni.si" --json >"$publisher_out" 2>"$publisher_err"
+          publisher_status=$?
+          set -e
+          if [ "$publisher_status" -ne 0 ]; then
+            if ! grep -qiF 'already exists' "$publisher_err"; then
+              cat "$publisher_err" >&2
+              exit "$publisher_status"
+            fi
+          fi
           npx --yes clawhub@0.28.0 package publish . --family code-plugin --owner podjetni-si --version "$VERSION" --source-repo "$SOURCE_REPO" --source-commit "$SOURCE_COMMIT" --source-ref "$SOURCE_REF" --dry-run
 
           inspect_err="$state_dir/inspect.stderr"
