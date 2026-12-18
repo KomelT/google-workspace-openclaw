@@ -2,7 +2,7 @@
   "id": "google-workspace",
   "name": "Google Workspace",
   "description": "Account-scoped Google Workspace reads and guarded Gmail send through gog; Google Chat tools are read-only.",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "activation": {
     "onStartup": true
   },

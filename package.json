@@ -1,6 +1,6 @@
 {
-  "name": "@podjetni-si/google-workspace",
-  "version": "0.2.5",
+  "name": "@komelt/google-workspace",
+  "version": "0.2.6",
   "type": "module",
   "private": true,
   "files": [
