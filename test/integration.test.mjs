@@ -101,7 +101,7 @@ test('missing code consumes',async()=>{const f=await fx();await f.ts[0].execute(
 test('step2 failure',async()=>{const f=await fx();await writeFile(path.join(f.d,'FAIL'),'1');try{await f.ts[0].execute('x',{account:A});const r=await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c');assert.equal(r.status,502);assert.equal(r.body,'<h1>Prijava ni uspela / Sign-in failed</h1>')}finally{await rm(path.join(f.d,'FAIL'),{force:true})}});
 test('replay rejection',async()=>{const f=await fx();await f.ts[0].execute('x',{account:A});await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c');assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c')).status,400)});
 
-test('metadata',async()=>{const p=JSON.parse(await readFile(path.join(ROOT,'package.json')));assert.equal(p.version,'0.2.2');assert.equal(p.name,'@podjetni-si/google-workspace');assert.equal(p.openclaw.extensions[0],'./dist/index.js')});
+test('metadata',async()=>{const p=JSON.parse(await readFile(path.join(ROOT,'package.json')));assert.equal(p.version,'0.2.4');assert.equal(p.name,'@podjetni-si/google-workspace');assert.equal(p.openclaw.extensions[0],'./dist/index.js')});
 test('schemas strict',async()=>{const f=await fx();assert.equal(f.ts[0].parameters.additionalProperties,false);assert.equal(f.ts[1].parameters.additionalProperties,false)});
 test('security headers',async()=>{const f=await fx(),x=await rq(f.r,CALLBACK_PATH);assert.equal(x.headers['x-content-type-options'],'nosniff');assert.equal(x.headers['content-security-policy'],"default-src 'none'; frame-ancestors 'none'")});
 test('callback returns true invalid',async()=>{const f=await fx();assert.equal((await rq(f.r,CALLBACK_PATH+'?state=bad')).ret,true)});
@@ -257,7 +257,7 @@ test('tool registration respects off, read and Gmail write', async () => {
 test('manifest covers the complete gog catalog with truthful modes and explicit off defaults', async () => {
   const manifest = JSON.parse(await readFile(path.join(ROOT, 'openclaw.plugin.json')));
   const example = JSON.parse(await readFile(path.join(ROOT, 'config.example.json')));
-  assert.equal(manifest.version, '0.2.2');
+  assert.equal(manifest.version, '0.2.4');
   assert.equal(Object.hasOwn(manifest.configSchema.properties, 'allowedServices'), false);
   const controls = manifest.configSchema.properties.serviceAccess.properties;
   assert.deepEqual(Object.keys(controls), catalog);
