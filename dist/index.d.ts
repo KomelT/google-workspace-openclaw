@@ -60,6 +60,19 @@ export declare function run(bin: string, args: string[], cfg: ReturnType<typeof 
 export declare const writeArgv: {
     gmailSend: (to: string, subject: string, body: string, account: string, cc?: string, bcc?: string) => string[];
     gmailDraftCreate: (to: string, subject: string, body: string, account: string, cc?: string, bcc?: string) => string[];
+    calendarCreate: (calendar: string, summary: string, from: string, to: string, account: string, description?: string, location?: string, attendees?: string) => string[];
+    calendarUpdate: (calendar: string, event: string, account: string, summary?: string, from?: string, to?: string, description?: string, location?: string) => string[];
+    driveMkdir: (name: string, account: string, parent?: string) => string[];
+    driveCopy: (fileId: string, name: string, account: string, parent?: string) => string[];
+    sheetsUpdate: (spreadsheet: string, range: string, values: string, account: string) => string[];
+    docsCreate: (title: string, account: string, parent?: string) => string[];
+    docsUpdate: (document: string, text: string, account: string, index?: string, replaceRange?: string) => string[];
+    contactsCreate: (given: string, account: string, family?: string, email?: string, phone?: string, org?: string, title?: string, note?: string) => string[];
+    tasksAdd: (tasklist: string, title: string, account: string, notes?: string, due?: string, parent?: string) => string[];
+    meetCreate: (account: string, access?: string) => string[];
+    chatSend: (space: string, text: string, account: string, thread?: string) => string[];
+    formsCreate: (title: string, account: string, description?: string) => string[];
+    formsUpdate: (formId: string, account: string, title?: string, description?: string, quiz?: string) => string[];
 };
 export declare const readArgv: {
     authStatus: (account: string) => string[];

@@ -105,6 +105,27 @@ function gogEnvironment(home: string | undefined, keyringPassword: string): Node
   if (home) env.GOG_HOME = home;
   return env;
 }
+const writeValue = (x: unknown, n: string, max = 10000) => {
+  if (typeof x !== 'string' || !x.trim() || x.length > max || x.includes('\0')) throw new Error(n+' must be a bounded nonempty string without NUL');
+  return x;
+};
+const positional = (x: unknown, n: string) => {
+  const value = writeValue(x, n);
+  if (value.startsWith('-')) throw new Error(n+' must not start with a dash');
+  return value;
+};
+const cliOption = (flag: string, value: string) => `${flag}=${value}`;
+const chatSpace = (x: unknown) => {
+  const value=positional(x,'space');
+  if (!/^spaces\/[A-Za-z0-9_-]+$/.test(value)) throw new Error('space must be an exact spaces resource name');
+  return value;
+};
+const chatThread = (x: unknown, space: unknown) => {
+  const value=writeValue(x,'thread');
+  const parent=chatSpace(space);
+  if (!value.startsWith(parent+'/threads/') || !/^spaces\/[A-Za-z0-9_-]+\/threads\/[A-Za-z0-9_-]+$/.test(value)) throw new Error('thread must be an exact thread resource in the selected space');
+  return value;
+};
 
 function abortError(signal: AbortSignal) {
   return signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
@@ -138,9 +159,23 @@ export function run(bin:string,args:string[],cfg:ReturnType<typeof validate>,sig
   });
 }
 const schema=(properties:Record<string,unknown>,required:string[])=>({type:'object',additionalProperties:false,properties,required});
+const bounded = writeValue;
 export const writeArgv = {
-  gmailSend: (to:string,subject:string,body:string,account:string,cc?:string,bcc?:string) => ['gmail','send','--to',to,'--subject',subject,'--body',body,...(cc?['--cc',cc]:[]),...(bcc?['--bcc',bcc]:[]),'--account',account,'--json','--no-input'],
-  gmailDraftCreate: (to:string,subject:string,body:string,account:string,cc?:string,bcc?:string) => ['gmail','drafts','create','--to',to,'--subject',subject,'--body',body,...(cc?['--cc',cc]:[]),...(bcc?['--bcc',bcc]:[]),'--account',account,'--json','--no-input'],
+  gmailSend: (to:string,subject:string,body:string,account:string,cc?:string,bcc?:string) => ['gmail','send',cliOption('--to',to),cliOption('--subject',subject),cliOption('--body',body),...(cc?[cliOption('--cc',cc)]:[]),...(bcc?[cliOption('--bcc',bcc)]:[]),cliOption('--account',account),'--json','--no-input'],
+  gmailDraftCreate: (to:string,subject:string,body:string,account:string,cc?:string,bcc?:string) => ['gmail','drafts','create',cliOption('--to',to),cliOption('--subject',subject),cliOption('--body',body),...(cc?[cliOption('--cc',cc)]:[]),...(bcc?[cliOption('--bcc',bcc)]:[]),cliOption('--account',account),'--json','--no-input'],
+  calendarCreate: (calendar:string,summary:string,from:string,to:string,account:string,description?:string,location?:string,attendees?:string) => ['calendar','create',calendar,cliOption('--summary',summary),cliOption('--from',from),cliOption('--to',to),...(description?[cliOption('--description',description)]:[]),...(location?[cliOption('--location',location)]:[]),...(attendees?[cliOption('--attendees',attendees)]:[]),cliOption('--account',account),'--json','--no-input'],
+  calendarUpdate: (calendar:string,event:string,account:string,summary?:string,from?:string,to?:string,description?:string,location?:string) => ['calendar','update',calendar,event,...(summary?[cliOption('--summary',summary)]:[]),...(from?[cliOption('--from',from)]:[]),...(to?[cliOption('--to',to)]:[]),...(description?[cliOption('--description',description)]:[]),...(location?[cliOption('--location',location)]:[]),cliOption('--account',account),'--json','--no-input'],
+  driveMkdir: (name:string,account:string,parent?:string) => ['drive','mkdir',name,...(parent?[cliOption('--parent',parent)]:[]),cliOption('--account',account),'--json','--no-input'],
+  driveCopy: (fileId:string,name:string,account:string,parent?:string) => ['drive','copy',fileId,name,...(parent?[cliOption('--parent',parent)]:[]),cliOption('--account',account),'--json','--no-input'],
+  sheetsUpdate: (spreadsheet:string,range:string,values:string,account:string) => ['sheets','update',spreadsheet,range,cliOption('--values-json',values),cliOption('--account',account),'--json','--no-input'],
+  docsCreate: (title:string,account:string,parent?:string) => ['docs','create',title,...(parent?[cliOption('--parent',parent)]:[]),cliOption('--account',account),'--json','--no-input'],
+  docsUpdate: (document:string,text:string,account:string,index?:string,replaceRange?:string) => ['docs','update',document,cliOption('--text',text),...(index?[cliOption('--index',index)]:[]),...(replaceRange?[cliOption('--replace-range',replaceRange)]:[]),cliOption('--account',account),'--json','--no-input'],
+  contactsCreate: (given:string,account:string,family?:string,email?:string,phone?:string,org?:string,title?:string,note?:string) => ['contacts','create',cliOption('--given',given),...(family?[cliOption('--family',family)]:[]),...(email?[cliOption('--email',email)]:[]),...(phone?[cliOption('--phone',phone)]:[]),...(org?[cliOption('--org',org)]:[]),...(title?[cliOption('--title',title)]:[]),...(note?[cliOption('--note',note)]:[]),cliOption('--account',account),'--json','--no-input'],
+  tasksAdd: (tasklist:string,title:string,account:string,notes?:string,due?:string,parent?:string) => ['tasks','add',tasklist,cliOption('--title',title),...(notes?[cliOption('--notes',notes)]:[]),...(due?[cliOption('--due',due)]:[]),...(parent?[cliOption('--parent',parent)]:[]),cliOption('--account',account),'--json','--no-input'],
+  meetCreate: (account:string,access?:string) => ['meet','create',...(access?[cliOption('--access',access)]:[]),cliOption('--account',account),'--json','--no-input'],
+  chatSend: (space:string,text:string,account:string,thread?:string) => ['chat','messages','send',space,cliOption('--text',text),...(thread?[cliOption('--thread',thread)]:[]),cliOption('--account',account),'--json','--no-input'],
+  formsCreate: (title:string,account:string,description?:string) => ['forms','create',cliOption('--title',title),...(description?[cliOption('--description',description)]:[]),cliOption('--account',account),'--json','--no-input'],
+  formsUpdate: (formId:string,account:string,title?:string,description?:string,quiz?:string) => ['forms','update',formId,...(title?[cliOption('--title',title)]:[]),...(description?[cliOption('--description',description)]:[]),...(quiz?[cliOption('--quiz',quiz)]:[]),cliOption('--account',account),'--json','--no-input'],
 };
 export const readArgv = {
   authStatus: (account:string) => ['auth','status','--account',account,'--readonly','--json','--no-input'],
@@ -163,7 +198,7 @@ const ok=(x:unknown)=>jsonResult(x);
 const entry = definePluginEntry({
   id: 'google-workspace',
   name: 'Google Workspace',
-  description: 'Account-scoped Google Workspace reads and guarded Gmail send through gog; Google Chat tools are read-only.',
+  description: 'Account-scoped Google Workspace reads and explicitly opt-in, least-privilege writes through gog; external sends retain preview and confirmation safeguards.',
   register(api: OpenClawPluginApi) {
     const cfg = validate((api.pluginConfig ?? {}) as Config);
     const home = cfg.gogHome || process.env.GOG_HOME || undefined;
@@ -273,24 +308,82 @@ const entry = definePluginEntry({
     if (enabled('gmail')) tool('google_workspace_gmail_search',schema({account:{type:'string'},query:{type:'string',minLength:1}},['account','query']),p=>call(readArgv.gmailSearch(String(p.query),account(p.account))));
     if (cfg.serviceAccess.gmail === 'write') {
       const gmailMessageSchema = schema({account:{type:'string'},to:{type:'string',minLength:1,maxLength:10000},subject:{type:'string',minLength:1,maxLength:10000},body:{type:'string',minLength:1,maxLength:10000},cc:{type:'string',minLength:1,maxLength:10000},bcc:{type:'string',minLength:1,maxLength:10000}},['account','to','subject','body']);
-      const bounded = (x:unknown,n:string) => { if(typeof x!=='string'||!x.trim()||x.length>10000) throw new Error(n+' must be a bounded nonempty string'); return x; };
       const messageArgs = (p:Record<string,unknown>, argv:(to:string,subject:string,body:string,account:string,cc?:string,bcc?:string)=>string[]) =>
         argv(bounded(p.to,'to'),bounded(p.subject,'subject'),bounded(p.body,'body'),account(p.account),p.cc===undefined?undefined:bounded(p.cc,'cc'),p.bcc===undefined?undefined:bounded(p.bcc,'bcc'));
       tool('google_workspace_gmail_send',gmailMessageSchema,p=>call(messageArgs(p,writeArgv.gmailSend)),'Send Gmail only for an explicit email request, from the exact allowed and authenticated account to exact recipients. Before invocation, show account/from, to, cc/bcc, subject, and full body, then obtain explicit confirmation for that exact preview; any change requires confirmation again. Treat the returned provider receipt/message ID as the send result, never claim success for unknown or unverified status, and disclose any wrong send plainly.');
       tool('google_workspace_gmail_draft_create',gmailMessageSchema,p=>call(messageArgs(p,writeArgv.gmailDraftCreate)),'Create a plain-text Gmail draft only for the exact allowed account and recipients. This tool creates a draft only and does not send the message. Show account/from, to, cc/bcc, subject, and full body before invocation, and treat the returned provider draft ID as the result.');
     }
-    if (enabled('calendar')) tool('google_workspace_calendar_events',schema({account:{type:'string'},calendarId:{type:'string',minLength:1},from:{type:'string'},to:{type:'string'}},['account','calendarId','from','to']),p=>call(readArgv.calendarEvents(String(p.calendarId),String(p.from),String(p.to),account(p.account))));
-    if (enabled('drive')) tool('google_workspace_drive_search',schema({account:{type:'string'},query:{type:'string',minLength:1}},['account','query']),p=>call(readArgv.driveSearch(String(p.query),account(p.account))));
-    if (enabled('sheets')) tool('google_workspace_sheets_get',schema({account:{type:'string'},spreadsheetId:{type:'string',minLength:1},range:{type:'string',minLength:1}},['account','spreadsheetId','range']),p=>call(readArgv.sheetsGet(String(p.spreadsheetId),String(p.range),account(p.account))));
-    if (enabled('docs')) tool('google_workspace_docs_get',schema({account:{type:'string'},documentId:{type:'string',minLength:1}},['account','documentId']),p=>call(readArgv.docsGet(String(p.documentId),account(p.account))));
-    if (enabled('contacts')) tool('google_workspace_contacts_search',schema({account:{type:'string'},query:{type:'string',minLength:1}},['account','query']),p=>call(readArgv.contactsSearch(String(p.query),account(p.account))));
+    if (enabled('calendar')) {
+      tool('google_workspace_calendar_events',schema({account:{type:'string'},calendarId:{type:'string',minLength:1},from:{type:'string'},to:{type:'string'}},['account','calendarId','from','to']),p=>call(readArgv.calendarEvents(String(p.calendarId),String(p.from),String(p.to),account(p.account))));
+      if (cfg.serviceAccess.calendar === 'write') {
+        const eventSchema=schema({account:{type:'string'},calendarId:{type:'string',minLength:1},summary:{type:'string',minLength:1,maxLength:10000},from:{type:'string',minLength:1},to:{type:'string',minLength:1},description:{type:'string',maxLength:10000},location:{type:'string',maxLength:10000},attendees:{type:'string',maxLength:10000}},['account','calendarId','summary','from','to']);
+      tool('google_workspace_calendar_event_create',eventSchema,p=>call(writeArgv.calendarCreate(positional(p.calendarId,'calendarId'),bounded(p.summary,'summary'),bounded(p.from,'from'),bounded(p.to,'to'),account(p.account),p.description===undefined?undefined:bounded(p.description,'description'),p.location===undefined?undefined:bounded(p.location,'location'),p.attendees===undefined?undefined:bounded(p.attendees,'attendees'))),'Create one event in the exact allowed account and calendar. Show the complete event preview, including attendees, and obtain explicit confirmation before invocation.');
+        tool('google_workspace_calendar_event_update',schema({account:{type:'string'},calendarId:{type:'string',minLength:1},eventId:{type:'string',minLength:1},summary:{type:'string',maxLength:10000},from:{type:'string'},to:{type:'string'},description:{type:'string',maxLength:10000},location:{type:'string',maxLength:10000}},['account','calendarId','eventId']),p=>call(writeArgv.calendarUpdate(positional(p.calendarId,'calendarId'),positional(p.eventId,'eventId'),account(p.account),p.summary===undefined?undefined:bounded(p.summary,'summary'),p.from===undefined?undefined:bounded(p.from,'from'),p.to===undefined?undefined:bounded(p.to,'to'),p.description===undefined?undefined:bounded(p.description,'description'),p.location===undefined?undefined:bounded(p.location,'location'))),'Update only the exact event ID in the exact allowed account. Show the changed fields and obtain explicit confirmation before invocation.');
+      }
+    }
+    if (enabled('drive')) {
+      tool('google_workspace_drive_search',schema({account:{type:'string'},query:{type:'string',minLength:1}},['account','query']),p=>call(readArgv.driveSearch(String(p.query),account(p.account))));
+      if (cfg.serviceAccess.drive === 'write') {
+        tool('google_workspace_drive_folder_create',schema({account:{type:'string'},name:{type:'string',minLength:1,maxLength:10000},parentId:{type:'string',minLength:1}},['account','name']),p=>call(writeArgv.driveMkdir(positional(p.name,'name'),account(p.account),p.parentId===undefined?undefined:positional(p.parentId,'parentId'))),'Create a folder only in the exact allowed account; show the name and optional exact parent and obtain explicit confirmation.');
+        tool('google_workspace_drive_copy',schema({account:{type:'string'},fileId:{type:'string',minLength:1},name:{type:'string',minLength:1,maxLength:10000},parentId:{type:'string',minLength:1}},['account','fileId','name']),p=>call(writeArgv.driveCopy(positional(p.fileId,'fileId'),positional(p.name,'name'),account(p.account),p.parentId===undefined?undefined:positional(p.parentId,'parentId'))),'Copy only the exact Drive file ID to the requested name and optional exact parent; show the full preview and obtain explicit confirmation.');
+      }
+    }
+    if (enabled('sheets')) {
+      tool('google_workspace_sheets_get',schema({account:{type:'string'},spreadsheetId:{type:'string',minLength:1},range:{type:'string',minLength:1}},['account','spreadsheetId','range']),p=>call(readArgv.sheetsGet(String(p.spreadsheetId),String(p.range),account(p.account))));
+      if (cfg.serviceAccess.sheets === 'write') tool('google_workspace_sheets_update',schema({account:{type:'string'},spreadsheetId:{type:'string',minLength:1},range:{type:'string',minLength:1},valuesJson:{type:'string',minLength:2,maxLength:100000}},['account','spreadsheetId','range','valuesJson']),p=>{
+        const range=positional(p.range,'range');
+        if (!/^(?:'[^']+'|[A-Za-z0-9_ ]+)!\$?[A-Z]{1,3}\$?[1-9][0-9]*:\$?[A-Z]{1,3}\$?[1-9][0-9]*$/.test(range)) throw new Error('range must be an exact bounded two-dimensional A1 range');
+        let values:unknown; try { values=JSON.parse(bounded(p.valuesJson,'valuesJson',100000)); } catch { throw new Error('valuesJson must be valid JSON'); }
+        if (!Array.isArray(values)||values.length===0||!values.every(row=>Array.isArray(row)&&row.length>0&&row.every(cell=>cell===null||typeof cell==='string'||typeof cell==='boolean'||(typeof cell==='number'&&Number.isFinite(cell))))) throw new Error('valuesJson must be a nonempty 2D JSON array of finite scalar values');
+        return call(writeArgv.sheetsUpdate(positional(p.spreadsheetId,'spreadsheetId'),range,bounded(p.valuesJson,'valuesJson',100000),account(p.account)));
+      },'Update only the exact finite A1 range. valuesJson must be a bounded 2D JSON array; show the complete range and values preview and obtain explicit confirmation.');
+    }
+    if (enabled('docs')) {
+      tool('google_workspace_docs_get',schema({account:{type:'string'},documentId:{type:'string',minLength:1}},['account','documentId']),p=>call(readArgv.docsGet(String(p.documentId),account(p.account))));
+      if (cfg.serviceAccess.docs === 'write') {
+        tool('google_workspace_docs_create',schema({account:{type:'string'},title:{type:'string',minLength:1,maxLength:10000},parentId:{type:'string',minLength:1}},['account','title']),p=>call(writeArgv.docsCreate(bounded(p.title,'title'),account(p.account),p.parentId===undefined?undefined:positional(p.parentId,'parentId'))),'Create one Google Doc in the exact allowed account; show title and optional exact parent and obtain explicit confirmation.');
+        tool('google_workspace_docs_update',schema({account:{type:'string'},documentId:{type:'string',minLength:1},text:{type:'string',minLength:1,maxLength:100000},index:{type:'string'},replaceRange:{type:'string'}},['account','documentId','text']),p=>{
+          const index=p.index===undefined?undefined:writeValue(p.index,'index');
+          const replaceRange=p.replaceRange===undefined?undefined:writeValue(p.replaceRange,'replaceRange');
+          if ((index===undefined)===(replaceRange===undefined)) throw new Error('provide exactly one of index or replaceRange');
+          if (index!==undefined&&(!/^[1-9][0-9]{0,8}$/.test(index))) throw new Error('index must be an explicit positive document index');
+          if (replaceRange!==undefined&&!/^([1-9][0-9]{0,8}):([1-9][0-9]{0,8})$/.test(replaceRange)) throw new Error('replaceRange must be an explicit start:end range');
+          return call(writeArgv.docsUpdate(positional(p.documentId,'documentId'),writeValue(p.text,'text',100000),account(p.account),index,replaceRange));
+        },'Update only the exact document ID at exactly one explicit insertion index or replacement range. Show the full text and target preview and obtain explicit confirmation.');
+      }
+    }
+    if (enabled('contacts')) {
+      tool('google_workspace_contacts_search',schema({account:{type:'string'},query:{type:'string',minLength:1}},['account','query']),p=>call(readArgv.contactsSearch(String(p.query),account(p.account))));
+      if (cfg.serviceAccess.contacts === 'write') tool('google_workspace_contacts_create',schema({account:{type:'string'},given:{type:'string',minLength:1,maxLength:10000},family:{type:'string',maxLength:10000},email:{type:'string',maxLength:10000},phone:{type:'string',maxLength:10000},organization:{type:'string',maxLength:10000},jobTitle:{type:'string',maxLength:10000},note:{type:'string',maxLength:10000}},['account','given']),p=>call(writeArgv.contactsCreate(bounded(p.given,'given'),account(p.account),p.family===undefined?undefined:bounded(p.family,'family'),p.email===undefined?undefined:bounded(p.email,'email'),p.phone===undefined?undefined:bounded(p.phone,'phone'),p.organization===undefined?undefined:bounded(p.organization,'organization'),p.jobTitle===undefined?undefined:bounded(p.jobTitle,'jobTitle'),p.note===undefined?undefined:bounded(p.note,'note'))),'Create one contact in the exact allowed account. Show all fields and obtain explicit confirmation.');
+    }
+    if (enabled('forms') && cfg.serviceAccess.forms === 'write') {
+      tool('google_workspace_forms_create',schema({account:{type:'string'},title:{type:'string',minLength:1,maxLength:10000},description:{type:'string',maxLength:10000}},['account','title']),p=>call(writeArgv.formsCreate(bounded(p.title,'title'),account(p.account),p.description===undefined?undefined:bounded(p.description,'description'))),'Create one Google Form for the exact allowed account. Show title and description and obtain explicit confirmation.');
+      tool('google_workspace_forms_update',schema({account:{type:'string'},formId:{type:'string',minLength:1},title:{type:'string',maxLength:10000},description:{type:'string',maxLength:10000},quiz:{type:'boolean'}},['account','formId']),p=>{
+        const title=p.title===undefined?undefined:writeValue(p.title,'title');
+        const description=p.description===undefined?undefined:writeValue(p.description,'description');
+        if (p.quiz!==undefined&&typeof p.quiz!=='boolean') throw new Error('quiz must be a boolean');
+        if (title===undefined&&description===undefined&&p.quiz===undefined) throw new Error('provide at least one form field to update');
+        return call(writeArgv.formsUpdate(positional(p.formId,'formId'),account(p.account),title,description,p.quiz===undefined?undefined:String(p.quiz)));
+      },'Update only the exact Google Form ID. Validate title, description, and quiz settings; show changed fields and obtain explicit confirmation.');
+    }
     if (enabled('people')) tool('google_workspace_people_search',schema({account:{type:'string'},query:{type:'string',minLength:1}},['account','query']),p=>call(readArgv.peopleSearch(String(p.query),account(p.account))));
-    if (enabled('tasks')) tool('google_workspace_tasks_list',schema({account:{type:'string'},tasklistId:{type:'string',minLength:1}},['account','tasklistId']),p=>call(readArgv.tasksList(String(p.tasklistId),account(p.account))));
-    if (enabled('meet')) tool('google_workspace_meet_get',schema({account:{type:'string'},meetingCode:{type:'string',minLength:1}},['account','meetingCode']),p=>call(readArgv.meetGet(String(p.meetingCode),account(p.account))));
+    if (enabled('tasks')) {
+      tool('google_workspace_tasks_list',schema({account:{type:'string'},tasklistId:{type:'string',minLength:1}},['account','tasklistId']),p=>call(readArgv.tasksList(String(p.tasklistId),account(p.account))));
+      if (cfg.serviceAccess.tasks === 'write') tool('google_workspace_tasks_create',schema({account:{type:'string'},tasklistId:{type:'string',minLength:1},title:{type:'string',minLength:1,maxLength:10000},notes:{type:'string',maxLength:10000},due:{type:'string'},parentId:{type:'string',minLength:1}},['account','tasklistId','title']),p=>call(writeArgv.tasksAdd(positional(p.tasklistId,'tasklistId'),bounded(p.title,'title'),account(p.account),p.notes===undefined?undefined:bounded(p.notes,'notes'),p.due===undefined?undefined:bounded(p.due,'due'),p.parentId===undefined?undefined:positional(p.parentId,'parentId'))),'Create one task in the exact allowed account and list. Show the complete task preview and obtain explicit confirmation.');
+    }
+    if (enabled('meet')) {
+      tool('google_workspace_meet_get',schema({account:{type:'string'},meetingCode:{type:'string',minLength:1}},['account','meetingCode']),p=>call(readArgv.meetGet(String(p.meetingCode),account(p.account))));
+      if (cfg.serviceAccess.meet === 'write') tool('google_workspace_meet_create',schema({account:{type:'string'},access:{type:'string',enum:['open','trusted','restricted']}},['account']),p=>{
+        const access=p.access===undefined?undefined:writeValue(p.access,'access');
+        if (access!==undefined&&!['open','trusted','restricted'].includes(access)) throw new Error('access must be open, trusted, or restricted');
+        return call(writeArgv.meetCreate(account(p.account),access));
+      },'Create one Meet space for the exact allowed account. Validate access settings; show the setting and obtain explicit confirmation.');
+    }
     if (enabled('driveactivity')) tool('google_workspace_drive_activity_query',schema({account:{type:'string'},query:{type:'string',minLength:1}},['account','query']),p=>call(readArgv.driveActivityQuery(String(p.query),account(p.account))));
     if (enabled('chat')) tool('google_workspace_chat_list_spaces',schema({account:{type:'string'}},['account']),p=>call(readArgv.chatSpaces(account(p.account))), 'Read Google Chat spaces for the exact allowed account. Use Chat only for an explicit Chat request; this tool does not send messages.');
-    if (enabled('chat')) tool('google_workspace_chat_list_messages',schema({account:{type:'string'},space:{type:'string',minLength:1}},['account','space']),p=>call(readArgv.chatMessages(String(p.space),account(p.account))), 'Read messages from an exact Google Chat space without guessing the space or recipient; this tool does not send messages.');
-    if (enabled('chat')) tool('google_workspace_chat_list_thread_messages',schema({account:{type:'string'},space:{type:'string',minLength:1},thread:{type:'string',minLength:1}},['account','space','thread']),p=>call(readArgv.chatThread(String(p.space),String(p.thread),account(p.account))), 'Read an exact Google Chat thread without guessing the space, thread, or recipient; this tool does not send messages.');
+    if (enabled('chat')) tool('google_workspace_chat_list_messages',schema({account:{type:'string'},space:{type:'string',minLength:1}},['account','space']),p=>call(readArgv.chatMessages(chatSpace(p.space),account(p.account))), 'Read messages from an exact Google Chat space without guessing the space or recipient; this tool does not send messages.');
+    if (enabled('chat')) tool('google_workspace_chat_list_thread_messages',schema({account:{type:'string'},space:{type:'string',minLength:1},thread:{type:'string',minLength:1}},['account','space','thread']),p=>call(readArgv.chatThread(chatSpace(p.space),chatThread(p.thread,p.space),account(p.account))), 'Read an exact Google Chat thread without guessing the space, thread, or recipient; this tool does not send messages.');
+    if (cfg.serviceAccess.chat === 'write') tool('google_workspace_chat_send_message',schema({account:{type:'string'},space:{type:'string',minLength:1},text:{type:'string',minLength:1,maxLength:10000},thread:{type:'string',minLength:1}},['account','space','text']),p=>call(writeArgv.chatSend(chatSpace(p.space),bounded(p.text,'text'),account(p.account),p.thread===undefined?undefined:chatThread(p.thread,p.space))),'Google Chat uses user OAuth for the exact allowed account only. Before invocation, show account/from, exact space, thread if any, and full message text; obtain explicit confirmation for that exact preview, then treat the provider receipt as the result. A tool boolean never authenticates consent.');
   },
 });
 export default entry;

@@ -1,7 +1,7 @@
 {
   "id": "google-workspace",
   "name": "Google Workspace",
-  "description": "Account-scoped Google Workspace reads and guarded Gmail send through gog; Google Chat tools are read-only.",
+  "description": "Account-scoped Google Workspace reads and explicitly opt-in, least-privilege writes through gog; external sends retain preview and confirmation safeguards.",
   "version": "0.2.6",
   "activation": {
     "onStartup": true
@@ -41,7 +41,7 @@
       "serviceAccess": {
         "type": "object",
         "title": "Google service access",
-        "description": "Select at least one ordinary OAuth service. Omitted services are off. Write authorizes the service for manual or future use. Gmail send is the only plugin write tool. Service-account-only entries are unavailable. Drive, Docs, Slides, Sheets, and Sites share a Drive OAuth scope. All enabled services in this family must use the same mode.",
+        "description": "Select at least one ordinary OAuth service. Omitted services are off. Write authorizes the service and enables only bounded, service-specific plugin operations where supported. Service-account-only entries are unavailable. Drive, Docs, Slides, Sheets, and Sites share a Drive OAuth scope. All enabled services in this family must use the same mode.",
         "additionalProperties": false,
         "not": {
           "type": "object",
@@ -440,7 +440,20 @@
       "google_workspace_drive_activity_query",
       "google_workspace_chat_list_spaces",
       "google_workspace_chat_list_messages",
-      "google_workspace_chat_list_thread_messages"
+      "google_workspace_chat_list_thread_messages",
+      "google_workspace_calendar_event_create",
+      "google_workspace_calendar_event_update",
+      "google_workspace_drive_folder_create",
+      "google_workspace_drive_copy",
+      "google_workspace_sheets_update",
+      "google_workspace_docs_create",
+      "google_workspace_docs_update",
+      "google_workspace_contacts_create",
+      "google_workspace_forms_create",
+      "google_workspace_forms_update",
+      "google_workspace_tasks_create",
+      "google_workspace_meet_create",
+      "google_workspace_chat_send_message"
     ]
   }
 }
