@@ -47,6 +47,10 @@ else fs.writeSync(1,JSON.stringify({ok:true,args:a}));
 `;
   await writeFile(s,script);await chmod(s,0o755);
   const ts=[],api={pluginConfig:{gogBinary:s,publicOrigin:'https://example.test',keyringPassword:randomBytes(16).toString('hex'),allowedAccounts:[A],serviceAccess},registerTool:x=>ts.push(x),registerHttpRoute:x=>api.route=x};
+  if (Object.hasOwn(options, 'publicOrigin')) {
+    if (options.publicOrigin === undefined) delete api.pluginConfig.publicOrigin;
+    else api.pluginConfig.publicOrigin = options.publicOrigin;
+  }
   if (oauthClient !== undefined) api.pluginConfig.oauthClient = oauthClient;
   if (!options.useEnvHome) api.pluginConfig.gogHome = d;
   const previous = process.env.GOG_HOME;
@@ -62,12 +66,33 @@ else fs.writeSync(1,JSON.stringify({ok:true,args:a}));
 async function av(f){try{return (await readFile(f.l,'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse)}catch(e){if(e?.code==='ENOENT')return [];throw e}}
 async function rq(r,u,m='GET'){let o={};const z={writeHead:(s,h)=>Object.assign(o,{status:s,headers:h}),end:b=>o.body=b};return {ret:await r.handler({method:m,url:u},z),...o}}
 const names=['google_workspace_oauth_start','google_workspace_auth_status','google_workspace_gmail_search','google_workspace_gmail_send','google_workspace_gmail_draft_create','google_workspace_calendar_events','google_workspace_drive_search','google_workspace_sheets_get','google_workspace_docs_get','google_workspace_contacts_search','google_workspace_people_search','google_workspace_tasks_list','google_workspace_meet_get','google_workspace_drive_activity_query','google_workspace_chat_list_spaces','google_workspace_chat_list_messages','google_workspace_chat_list_thread_messages'];
+const additionalPairs = {
+  forms: { read: ['forms_get'], write: ['forms_create', 'forms_update'] },
+  slides: { read: ['slides_get'], write: ['slides_create', 'slides_add_blank_slide'] },
+  classroom: { read: ['classroom_course_get'], write: ['classroom_course_create'] },
+  appscript: { read: ['appscript_project_get'], write: ['appscript_project_create'] },
+  searchconsole: { read: ['searchconsole_sites_list', 'searchconsole_sitemaps_list'], write: ['searchconsole_sitemap_submit'] },
+  sites: { read: ['sites_get'], write: [] },
+};
+const qualified = shortNames => shortNames.map(name => `google_workspace_${name}`);
+names.push(...qualified(Object.values(additionalPairs).flatMap(pair => pair.read)));
 test('entry loads',()=>{assert.equal(entry.id,'google-workspace');assert.equal(typeof entry.register,'function')});
-test('all supported tools register when their services are enabled',async()=>assert.deepEqual((await fx()).ts.map(x=>x.name),names));
+test('all supported tools register when their services are enabled',async()=>assert.deepEqual((await fx()).ts.map(x=>x.name).sort(),[...names].sort()));
 test('manifest plugin ID matches the entry',async()=>{const m=JSON.parse(await readFile(path.join(ROOT,'openclaw.plugin.json')));assert.equal(m.id,entry.id)});
 test('route exact auth match',async()=>{const f=await fx();assert.deepEqual([f.r.path,f.r.auth,f.r.match],[CALLBACK_PATH,'plugin','exact'])});
 test('network provenance',async()=>assert.ok((await fx()).ts.every(x=>x.resultContentSource==='network')));
 test('oauth URL state',async()=>{const f=await fx(),x=await f.ts[0].execute('x',{account:A}),j=JSON.parse(x.content[0].text);assert.match(j.url,/accounts.google.com/);assert.match(new URL(j.url).searchParams.get('state'),/^[A-Za-z0-9_-]{32}$/)});
+test('OAuth start uses only the configured Gateway origin and refuses a missing origin', async () => {
+  const unconfigured = await fx({ gmail: 'read' }, { publicOrigin: undefined });
+  await assert.rejects(unconfigured.ts[0].execute('x', { account: A }), /Set publicOrigin/);
+  assert.deepEqual(await av(unconfigured), []);
+  for (const publicOrigin of ['https://workspace-one.example', 'https://workspace-two.example:8443']) {
+    const f = await fx({ gmail: 'read' }, { publicOrigin });
+    await f.ts[0].execute('x', { account: A });
+    const [argv] = await av(f);
+    assert.equal(argv[argv.indexOf('--redirect-uri') + 1], publicOrigin + CALLBACK_PATH);
+  }
+});
 test('every OAuth start returns a fresh state',async()=>{
   const f=await fx(), first=JSON.parse((await f.ts[0].execute('x',{account:A})).content[0].text), second=JSON.parse((await f.ts[0].execute('x',{account:A})).content[0].text);
   assert.notEqual(new URL(first.url).searchParams.get('state'),new URL(second.url).searchParams.get('state'));
@@ -102,7 +127,7 @@ test('missing code consumes',async()=>{const f=await fx();await f.ts[0].execute(
 test('step2 failure',async()=>{const f=await fx();await writeFile(path.join(f.d,'FAIL'),'1');try{await f.ts[0].execute('x',{account:A});const r=await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c');assert.equal(r.status,502);assert.equal(r.body,'<h1>Prijava ni uspela / Sign-in failed</h1>')}finally{await rm(path.join(f.d,'FAIL'),{force:true})}});
 test('replay rejection',async()=>{const f=await fx();await f.ts[0].execute('x',{account:A});await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c');assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c')).status,400)});
 
-test('metadata',async()=>{const p=JSON.parse(await readFile(path.join(ROOT,'package.json')));assert.equal(p.version,'0.2.6');assert.equal(p.name,'@komelt/google-workspace');assert.equal(p.openclaw.extensions[0],'./dist/index.js')});
+test('metadata',async()=>{const p=JSON.parse(await readFile(path.join(ROOT,'package.json')));assert.equal(p.name,'@komelt/google-workspace');assert.equal(p.openclaw.extensions[0],'./dist/index.js')});
 test('schemas strict',async()=>{const f=await fx();assert.equal(f.ts[0].parameters.additionalProperties,false);assert.equal(f.ts[1].parameters.additionalProperties,false)});
 test('security headers',async()=>{const f=await fx(),x=await rq(f.r,CALLBACK_PATH);assert.equal(x.headers['x-content-type-options'],'nosniff');assert.equal(x.headers['content-security-policy'],"default-src 'none'; frame-ancestors 'none'")});
 test('callback returns true invalid',async()=>{const f=await fx();assert.equal((await rq(f.r,CALLBACK_PATH+'?state=bad')).ret,true)});
@@ -110,7 +135,15 @@ test('callback headers content type',async()=>{const f=await fx(),x=await rq(f.r
 test('callback no-store',async()=>{const f=await fx(),x=await rq(f.r,CALLBACK_PATH);assert.equal(x.headers['cache-control'],'no-store')});
 test('fixed callback constant',()=>assert.equal(CALLBACK_PATH,'/plugins/google-workspace/oauth/callback'));
 test('tool descriptions present',async()=>assert.ok((await fx()).ts.every(x=>x.description)));
-test('manifest bundles no standalone skills',async()=>assert.equal(Object.hasOwn(JSON.parse(await readFile(path.join(ROOT,'openclaw.plugin.json'))),'skills'),false));
+test('manifest ships the agent skill for setup and later access changes', async () => {
+  const manifest = JSON.parse(await readFile(path.join(ROOT, 'openclaw.plugin.json')));
+  assert.deepEqual(manifest.skills, ['./skills']);
+  const skill = await readFile(path.join(ROOT, manifest.skills[0], 'google-workspace-gog', 'SKILL.md'), 'utf8');
+  assert.match(skill, /First use and later changes/);
+  assert.match(skill, /plugins\.entries\.google-workspace\.config\.serviceAccess/);
+  assert.match(skill, /explicit confirmation/);
+  assert.match(skill, /google_workspace_oauth_start/);
+});
 test('Gmail send description carries routing, preview, confirmation and receipt safeguards',async()=>{
   const send=(await fx()).ts.find(tool=>tool.name==='google_workspace_gmail_send');
   assert.match(send.description,/explicit email request/);
@@ -237,7 +270,7 @@ test('a pre-upgrade pending request must start again', async () => {
   assert.deepEqual(await av(f), []);
 });
 
-test('tool registration respects off, read and Gmail write', async () => {
+test('tool registration respects off, read and write', async () => {
   const registered = async access => (await fx(access)).ts.map(tool => tool.name);
   assert.deepEqual(await registered({ gmail: 'off', calendar: 'off', youtube: 'read' }), oauthTools);
   assert.deepEqual(await registered({ gmail: 'read' }), [...oauthTools, 'google_workspace_gmail_search']);
@@ -249,20 +282,77 @@ test('tool registration respects off, read and Gmail write', async () => {
   const allWrites = Object.fromEntries([...writable].map(service => [service, 'write']));
   const manifest = JSON.parse(await readFile(path.join(ROOT, 'openclaw.plugin.json')));
   assert.deepEqual((await registered({ ...allRead, ...allWrites })).sort(), [...manifest.contracts.tools].sort());
-  const writeTools = ['google_workspace_calendar_event_create','google_workspace_calendar_event_update','google_workspace_drive_folder_create','google_workspace_drive_copy','google_workspace_sheets_update','google_workspace_docs_create','google_workspace_docs_update','google_workspace_contacts_create','google_workspace_forms_create','google_workspace_forms_update','google_workspace_tasks_create','google_workspace_meet_create','google_workspace_chat_send_message'];
-  assert.deepEqual((await registered({ ...allRead, ...allWrites, gmail: 'read' })).sort(), [...names.filter(name => !name.endsWith('_send') && name !== 'google_workspace_gmail_draft_create'), ...writeTools].sort());
+  const writeByService = {
+    gmail: ['gmail_send', 'gmail_draft_create'], calendar: ['calendar_event_create', 'calendar_event_update'],
+    chat: ['chat_send_message'], drive: ['drive_folder_create', 'drive_copy'], docs: ['docs_create', 'docs_update'],
+    sheets: ['sheets_update'], contacts: ['contacts_create'], tasks: ['tasks_create'], meet: ['meet_create'],
+    ...Object.fromEntries(Object.entries(additionalPairs).map(([service, pair]) => [service, pair.write])),
+  };
+  const gmailWrites = qualified(writeByService.gmail);
+  const nonGmailWrites = qualified(Object.entries(writeByService).filter(([service]) => service !== 'gmail').flatMap(([, tools]) => tools));
+  assert.deepEqual((await registered({ ...allRead, ...allWrites, gmail: 'read' })).sort(), [...names.filter(name => !gmailWrites.includes(name)), ...nonGmailWrites].sort());
   for (const service of writable) {
     const readTools = await registered({ [service]: 'read' });
-    const expected = service === 'gmail' ? [...readTools, 'google_workspace_gmail_send', 'google_workspace_gmail_draft_create'] : readTools;
-    const writeNames = { calendar: ['google_workspace_calendar_event_create','google_workspace_calendar_event_update'], chat: ['google_workspace_chat_send_message'], drive: ['google_workspace_drive_folder_create','google_workspace_drive_copy'], docs: ['google_workspace_docs_create','google_workspace_docs_update'], sheets: ['google_workspace_sheets_update'], contacts: ['google_workspace_contacts_create'], forms: ['google_workspace_forms_create','google_workspace_forms_update'], tasks: ['google_workspace_tasks_create'], meet: ['google_workspace_meet_create'] }[service] ?? [];
-    assert.deepEqual((await registered({ [service]: 'write' })).sort(), [...expected, ...writeNames].sort(), service);
+    assert.deepEqual((await registered({ [service]: 'write' })).sort(), [...readTools, ...qualified(writeByService[service] ?? [])].sort(), service);
+  }
+});
+
+test('new adapters gate tools in off/read/write and dispatch the expected gog commands', async () => {
+  const samples = {
+    forms: [
+      ['forms_get', { formId: 'form123' }, ['forms', 'get', 'form123'], true],
+      ['forms_create', { title: 'Review Form' }, ['forms', 'create', '--title=Review Form'], false],
+      ['forms_update', { formId: 'form123', quiz: false }, ['forms', 'update', 'form123', '--quiz=false'], false],
+    ],
+    slides: [
+      ['slides_get', { presentationId: 'deck123' }, ['slides', 'info', 'deck123'], true],
+      ['slides_create', { title: 'Review Deck' }, ['slides', 'create', 'Review Deck'], false],
+      ['slides_add_blank_slide', { presentationId: 'deck123' }, ['slides', 'new-slide', 'deck123'], false],
+    ],
+    classroom: [
+      ['classroom_course_get', { courseId: 'course123' }, ['classroom', 'courses', 'get', 'course123'], true],
+      ['classroom_course_create', { name: 'Course review' }, ['classroom', 'courses', 'create', '--name=Course review', '--state=PROVISIONED'], false],
+    ],
+    appscript: [
+      ['appscript_project_get', { projectId: 'script123' }, ['appscript', 'get', 'script123'], true],
+      ['appscript_project_create', { title: 'Review Project' }, ['appscript', 'create', '--title=Review Project'], false],
+    ],
+    searchconsole: [
+      ['searchconsole_sites_list', {}, ['searchconsole', 'sites', 'list'], true],
+      ['searchconsole_sitemaps_list', { property: 'sc-domain:example.com' }, ['searchconsole', 'sitemaps', 'list', 'sc-domain:example.com'], true],
+      ['searchconsole_sitemap_submit', { property: 'sc-domain:example.com', sitemap: 'https://example.com/sitemap.xml' }, ['searchconsole', 'sitemaps', 'submit', 'sc-domain:example.com', 'https://example.com/sitemap.xml'], false],
+    ],
+    sites: [
+      ['sites_get', { siteId: 'site123' }, ['sites', 'get', 'site123'], true],
+    ],
+  };
+  for (const [service, cases] of Object.entries(samples)) {
+    const disabled = await fx({ [service]: 'off', gmail: 'read' });
+    const readonly = await fx({ [service]: 'read' });
+    const writable = await fx({ [service]: 'write' });
+    for (const [shortName, params, command, read] of cases) {
+      const [name] = qualified([shortName]);
+      assert.ok(!disabled.ts.some(tool => tool.name === name), name);
+      assert.equal(readonly.ts.some(tool => tool.name === name), read, name);
+      const tool = writable.ts.find(tool => tool.name === name);
+      assert.ok(tool, name);
+      const before = (await av(writable)).length;
+      await assert.rejects(tool.execute('x', { ...params, account: 'different@example.com' }), /account is not allowed/);
+      assert.equal((await av(writable)).length, before);
+      await tool.execute('x', { ...params, account: A });
+      assert.deepEqual((await av(writable)).at(-1), ['--client', 'client-name', ...command, `--account=${A}`, ...(read ? ['--wrap-untrusted', '--readonly'] : []), '--json', '--no-input']);
+    }
   }
 });
 
 test('manifest covers the complete gog catalog with truthful modes and explicit off defaults', async () => {
   const manifest = JSON.parse(await readFile(path.join(ROOT, 'openclaw.plugin.json')));
   const example = JSON.parse(await readFile(path.join(ROOT, 'config.example.json')));
-  assert.equal(manifest.version, '0.2.6');
+  const pkg = JSON.parse(await readFile(path.join(ROOT, 'package.json')));
+  const lock = JSON.parse(await readFile(path.join(ROOT, 'package-lock.json')));
+  assert.equal(manifest.version, pkg.version);
+  assert.equal(lock.version, pkg.version);
+  assert.equal(lock.packages[''].version, pkg.version);
   assert.equal(Object.hasOwn(manifest.configSchema.properties, 'allowedServices'), false);
   const controls = manifest.configSchema.properties.serviceAccess.properties;
   assert.deepEqual(Object.keys(controls), catalog);
@@ -342,12 +432,13 @@ test('Drive-family services reject every mixed read/write pair and accept unifor
   }
 });
 
-test('README covers migration and messaging safeguards without a bundled skill', async () => {
+test('README covers migration, access changes and messaging safeguards', async () => {
   const readme = await readFile(path.join(ROOT, 'README.md'), 'utf8');
   assert.match(readme, /Migration from 0\.1/);
   assert.match(readme, /"allowedServices": \["gmail", "calendar", "drive"\]/);
   assert.match(readme, /"serviceAccess": \{ "gmail": "read", "calendar": "read", "drive": "read" \}/);
   assert.match(readme, /Messaging safeguards/);
   assert.match(readme, /complete preview: account\/from, to, cc\/bcc, subject, and full body/);
-  assert.match(readme, /bundles no standalone skills/);
+  assert.match(readme, /First-time setup and changing access later/);
+  assert.match(readme, /openclaw config patch --file workspace-access\.patch\.json --dry-run/);
 });

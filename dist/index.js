@@ -6,6 +6,7 @@ import path from 'node:path';
 import { definePluginEntry } from 'openclaw/plugin-sdk/plugin-entry';
 import { jsonResult } from 'openclaw/plugin-sdk/core';
 import { getPreparedPluginSecretInput } from 'openclaw/plugin-sdk/secret-input-runtime';
+import { registerExtendedServiceTools } from './extended-service-tools.js';
 import { validateServiceAccess } from './service-access.js';
 export const CALLBACK_PATH = '/plugins/google-workspace/oauth/callback';
 export const TTL_MS = 10 * 60_000;
@@ -21,12 +22,15 @@ export function validate(c = {}) {
         Object.keys(c).some(key => !CONFIG_KEYS.has(key))) {
         throw new Error('Invalid Google Workspace settings. Replace legacy allowedServices with serviceAccess.');
     }
-    const origin = c.publicOrigin ?? 'https://claw.podjetni.si';
-    if (!URL.canParse(origin))
-        throw new Error('publicOrigin must be an HTTPS origin');
-    const u = new URL(origin);
-    if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash || !['', '/'].includes(u.pathname))
-        throw new Error('publicOrigin must be an HTTPS origin');
+    let publicOrigin;
+    if (c.publicOrigin !== undefined) {
+        if (typeof c.publicOrigin !== 'string' || !URL.canParse(c.publicOrigin))
+            throw new Error('publicOrigin must be an HTTPS origin');
+        const u = new URL(c.publicOrigin);
+        if (u.protocol !== 'https:' || u.href !== `${u.origin}/`)
+            throw new Error('publicOrigin must be an HTTPS origin');
+        publicOrigin = u.origin;
+    }
     if (c.keyringPassword !== undefined && (typeof c.keyringPassword !== 'string' || !c.keyringPassword))
         throw new Error('keyringPassword must be a nonempty string after OpenClaw secret preparation');
     if (c.oauthClient !== undefined && (typeof c.oauthClient !== 'string' || !c.oauthClient.trim())) {
@@ -42,7 +46,7 @@ export function validate(c = {}) {
         serviceAccess: oauth.access,
         oauthServices: Object.freeze(oauth.services),
         scopeArgv: Object.freeze(oauth.scopeArgv),
-        publicOrigin: origin.replace(/\/$/, ''),
+        publicOrigin,
         timeoutMs: Math.max(1000, Math.min(120000, c.timeoutMs ?? 30000)),
         maxOutputBytes: Math.max(1024, Math.min(2000000, c.maxOutputBytes ?? 500000)),
     };
@@ -229,6 +233,8 @@ export const writeArgv = {
     tasksAdd: (tasklist, title, account, notes, due, parent) => ['tasks', 'add', tasklist, cliOption('--title', title), ...(notes ? [cliOption('--notes', notes)] : []), ...(due ? [cliOption('--due', due)] : []), ...(parent ? [cliOption('--parent', parent)] : []), cliOption('--account', account), '--json', '--no-input'],
     meetCreate: (account, access) => ['meet', 'create', ...(access ? [cliOption('--access', access)] : []), cliOption('--account', account), '--json', '--no-input'],
     chatSend: (space, text, account, thread) => ['chat', 'messages', 'send', space, cliOption('--text', text), ...(thread ? [cliOption('--thread', thread)] : []), cliOption('--account', account), '--json', '--no-input'],
+    slidesCreate: (title, account) => ['slides', 'create', title, cliOption('--account', account), '--json', '--no-input'],
+    slidesNewSlide: (presentation, account) => ['slides', 'new-slide', presentation, cliOption('--account', account), '--json', '--no-input'],
     formsCreate: (title, account, description) => ['forms', 'create', cliOption('--title', title), ...(description ? [cliOption('--description', description)] : []), cliOption('--account', account), '--json', '--no-input'],
     formsUpdate: (formId, account, title, description, quiz) => ['forms', 'update', formId, ...(title ? [cliOption('--title', title)] : []), ...(description ? [cliOption('--description', description)] : []), ...(quiz ? [cliOption('--quiz', quiz)] : []), cliOption('--account', account), '--json', '--no-input'],
 };
@@ -239,6 +245,8 @@ export const readArgv = {
     driveSearch: (query, account) => ['drive', 'search', query, '--account', account, '--max', '50', '--wrap-untrusted', '--readonly', '--json', '--no-input'],
     sheetsGet: (spreadsheet, range, account) => ['sheets', 'get', spreadsheet, range, '--account', account, '--wrap-untrusted', '--readonly', '--json', '--no-input'],
     docsGet: (document, account) => ['docs', 'get', document, '--account', account, '--wrap-untrusted', '--readonly', '--json', '--no-input'],
+    formsGet: (formId, account) => ['forms', 'get', formId, cliOption('--account', account), '--wrap-untrusted', '--readonly', '--json', '--no-input'],
+    slidesInfo: (presentation, account) => ['slides', 'info', presentation, cliOption('--account', account), '--wrap-untrusted', '--readonly', '--json', '--no-input'],
     contactsSearch: (query, account) => ['contacts', 'search', query, '--account', account, '--max', '30', '--wrap-untrusted', '--readonly', '--json', '--no-input'],
     peopleSearch: (query, account) => ['people', 'search', query, '--account', account, '--max', '50', '--wrap-untrusted', '--readonly', '--json', '--no-input'],
     tasksList: (tasklist, account) => ['tasks', 'list', tasklist, '--account', account, '--max', '100', '--wrap-untrusted', '--readonly', '--json', '--no-input'],
@@ -339,6 +347,8 @@ const entry = definePluginEntry({
                 throw new Error('OAuth start accepts only account');
             }
             const a = account(p.account);
+            if (!cfg.publicOrigin)
+                throw new Error('Set publicOrigin to this Gateway’s external HTTPS origin before starting Google OAuth.');
             const redirectUri = cfg.publicOrigin + CALLBACK_PATH;
             const request = {
                 bin, home, client: cfg.oauthClient, redirectUri,
@@ -436,6 +446,17 @@ const entry = definePluginEntry({
             if (cfg.serviceAccess.contacts === 'write')
                 tool('google_workspace_contacts_create', schema({ account: { type: 'string' }, given: { type: 'string', minLength: 1, maxLength: 10000 }, family: { type: 'string', maxLength: 10000 }, email: { type: 'string', maxLength: 10000 }, phone: { type: 'string', maxLength: 10000 }, organization: { type: 'string', maxLength: 10000 }, jobTitle: { type: 'string', maxLength: 10000 }, note: { type: 'string', maxLength: 10000 } }, ['account', 'given']), p => call(writeArgv.contactsCreate(bounded(p.given, 'given'), account(p.account), p.family === undefined ? undefined : bounded(p.family, 'family'), p.email === undefined ? undefined : bounded(p.email, 'email'), p.phone === undefined ? undefined : bounded(p.phone, 'phone'), p.organization === undefined ? undefined : bounded(p.organization, 'organization'), p.jobTitle === undefined ? undefined : bounded(p.jobTitle, 'jobTitle'), p.note === undefined ? undefined : bounded(p.note, 'note'))), 'Create one contact in the exact allowed account. Show all fields and obtain explicit confirmation.');
         }
+        if (enabled('slides')) {
+            const presentationSchema = schema({ account: { type: 'string' }, presentationId: { type: 'string', minLength: 1, maxLength: 256 } }, ['account', 'presentationId']);
+            const presentationId = (p) => positional(writeValue(p.presentationId, 'presentationId', 256), 'presentationId');
+            tool('google_workspace_slides_get', presentationSchema, p => call(readArgv.slidesInfo(presentationId(p), account(p.account))), 'Read metadata for the exact presentation ID in the exact allowed account.');
+            if (cfg.serviceAccess.slides === 'write') {
+                tool('google_workspace_slides_create', schema({ account: { type: 'string' }, title: { type: 'string', minLength: 1, maxLength: 10000 } }, ['account', 'title']), p => call(writeArgv.slidesCreate(positional(p.title, 'title'), account(p.account))), 'Create one blank Google Slides presentation. Show the exact account and title and obtain explicit confirmation.');
+                tool('google_workspace_slides_add_blank_slide', presentationSchema, p => call(writeArgv.slidesNewSlide(presentationId(p), account(p.account))), 'Append one blank slide to the exact presentation. Show the account and presentation ID and obtain explicit confirmation.');
+            }
+        }
+        if (enabled('forms'))
+            tool('google_workspace_forms_get', schema({ account: { type: 'string' }, formId: { type: 'string', minLength: 1, maxLength: 256 } }, ['account', 'formId']), p => call(readArgv.formsGet(positional(writeValue(p.formId, 'formId', 256), 'formId'), account(p.account))), 'Read the exact form and its questions, not submitted responses, in the exact allowed account.');
         if (enabled('forms') && cfg.serviceAccess.forms === 'write') {
             tool('google_workspace_forms_create', schema({ account: { type: 'string' }, title: { type: 'string', minLength: 1, maxLength: 10000 }, description: { type: 'string', maxLength: 10000 } }, ['account', 'title']), p => call(writeArgv.formsCreate(bounded(p.title, 'title'), account(p.account), p.description === undefined ? undefined : bounded(p.description, 'description'))), 'Create one Google Form for the exact allowed account. Show title and description and obtain explicit confirmation.');
             tool('google_workspace_forms_update', schema({ account: { type: 'string' }, formId: { type: 'string', minLength: 1 }, title: { type: 'string', maxLength: 10000 }, description: { type: 'string', maxLength: 10000 }, quiz: { type: 'boolean' } }, ['account', 'formId']), p => {
@@ -475,6 +496,7 @@ const entry = definePluginEntry({
             tool('google_workspace_chat_list_thread_messages', schema({ account: { type: 'string' }, space: { type: 'string', minLength: 1 }, thread: { type: 'string', minLength: 1 } }, ['account', 'space', 'thread']), p => call(readArgv.chatThread(chatSpace(p.space), chatThread(p.thread, p.space), account(p.account))), 'Read an exact Google Chat thread without guessing the space, thread, or recipient; this tool does not send messages.');
         if (cfg.serviceAccess.chat === 'write')
             tool('google_workspace_chat_send_message', schema({ account: { type: 'string' }, space: { type: 'string', minLength: 1 }, text: { type: 'string', minLength: 1, maxLength: 10000 }, thread: { type: 'string', minLength: 1 } }, ['account', 'space', 'text']), p => call(writeArgv.chatSend(chatSpace(p.space), bounded(p.text, 'text'), account(p.account), p.thread === undefined ? undefined : chatThread(p.thread, p.space))), 'Google Chat uses user OAuth for the exact allowed account only. Before invocation, show account/from, exact space, thread if any, and full message text; obtain explicit confirmation for that exact preview, then treat the provider receipt as the result. A tool boolean never authenticates consent.');
+        registerExtendedServiceTools(cfg.serviceAccess, account, call, tool);
     },
 });
 export default entry;

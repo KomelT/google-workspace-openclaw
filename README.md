@@ -1,6 +1,6 @@
 # Google Workspace gog plugin
 
-Account-scoped Google Workspace tools using **gog v0.48.2**. Reads run with `--readonly`; Gmail write mode enables explicit send and plain-text draft creation, while draft creation never sends. The fixed callback path is `/plugins/google-workspace/oauth/callback`. The default public origin is `https://claw.podjetni.si`. Set `publicOrigin` if your reverse proxy publishes a different HTTPS origin.
+Account-scoped Google Workspace tools using **gog v0.48.2**. Reads run with `--readonly`; `write` mode enables the registered write tools for the selected service, where implemented. A Gmail draft never sends. The fixed callback path is `/plugins/google-workspace/oauth/callback`. Set `publicOrigin` to your own Gateway’s public HTTPS origin before connecting a Google account. There is no default host.
 
 ## Fresh deployment prerequisites
 
@@ -8,7 +8,7 @@ Install gog v0.48.2 on the Gateway host and verify exact commands with gog --hel
 
 In Google Cloud, select a project, enable the APIs for the services you select, configure the OAuth consent screen (identity, support/developer contact, scopes, and test users where applicable), and create the appropriate OAuth client JSON. Import that JSON using the gog v0.48.2 command shown by gog auth --help; verify flags against that help output. oauthClient is the gog client name/alias, not a secret or JSON filename.
 
-Configure `allowedAccounts`, `serviceAccess`, and `gogHome`. Set `oauthClient` and `publicOrigin` as needed. The authorized redirect URI must exactly equal the configured public origin plus /plugins/google-workspace/oauth/callback, including scheme, host, port, and path. The default exact URI is https://claw.podjetni.si/plugins/google-workspace/oauth/callback.
+Configure `allowedAccounts`, `serviceAccess`, and `gogHome`. Set `oauthClient` if using a named gog client. Set `plugins.entries.google-workspace.config.publicOrigin` to your Gateway’s external HTTPS origin (scheme, hostname and optional port only). In your Google OAuth client, register that origin followed by `/plugins/google-workspace/oauth/callback` as the exact authorized redirect URI. For example, `https://gateway.example.com` uses `https://gateway.example.com/plugins/google-workspace/oauth/callback`; replace the example hostname. If upgrading from a version that supplied a default origin, set your own origin before reconnecting. Without it, existing authenticated tools can still run, but new OAuth flows cannot start.
 
 Put the Gateway behind a reverse proxy/TLS route forwarding this exact path. Ensure the externally visible origin and certificate match Google Cloud. Install the plugin, reload/restart the Gateway according to deployment procedure, then verify registration and run gog --version, gog auth status, and repository smoke/tests. Never put tokens, authorization codes, or keyring passwords in config/logs. GOG_KEYRING_PASSWORD must be supplied outside OpenClaw config (for example a service secret environment).
 
@@ -21,14 +21,61 @@ Every request for an authorization link must call `google_workspace_oauth_start`
 | Settings entries | Access |
 | --- | --- |
 | Gmail | `off`, `read`, or `write`. Write requests Gmail read/send plus compose (`read-send` and `gmail.compose`) and enables `google_workspace_gmail_send` and `google_workspace_gmail_draft_create`. |
-| Calendar, Chat, Classroom, Drive, Docs, Slides, Contacts, Tasks, Sheets, Forms, Sites, Meet, Apps Script, Search Console | `off`, `read`, or `write`. Write requests the gog service's write-capable OAuth scopes for manual or future operations. |
+| Calendar, Chat, Classroom, Drive, Docs, Slides, Contacts, Tasks, Sheets, Forms, Sites, Meet, Apps Script, Search Console | `off`, `read`, or `write`. Write requests the gog service's write-capable OAuth scopes and enables that service's write tools where implemented. |
 | Drive Activity, Drive Labels, People, Analytics, YouTube, Photos, AdSense, Photos Picker | `off` or `read`. Photos reads app-created media and Photos Picker reads selected media. |
 | Google Ads | Off only. Google Ads uses the write-capable `adwords` scope even for reads. |
 | Groups, Keep, Workspace Admin | Service-account-only entries. They require domain-wide delegation and remain off until the plugin supports that authentication flow. Enabling any of them fails validation. |
 
-The plugin registers read tools for enabled Gmail, Calendar, Chat, Drive, Drive Activity, Docs, Contacts, Tasks, Sheets, People, and Meet. Read calls use `--readonly`, including when the same service has write access. In `write` mode, bounded account-scoped operations are registered for Gmail send/draft, Calendar event create/update, Drive folder create/copy, Docs create/update, Sheets exact-range update, Contacts create, Forms create/update, Tasks create, Meet space create, and Chat message send. Write tools are unavailable in `read` and `off` modes. OAuth start and auth status are available with any valid configuration. People search requests read-only directory access alongside gog's profile scope.
+| Tool modes available | Services and examples |
+| --- | --- |
+| Read and write | Gmail (read, send, draft); Calendar (read, create, update events); Chat (read, send); Drive (search, create folders, copy); Docs (read, create, update); Sheets (read, update range); Contacts (search, create); Tasks (list, create); Meet (read, create); Forms (read form and questions, create, update); Slides (read metadata, create a presentation, append a blank slide); Classroom (get and create a provisioned course); Apps Script (read project metadata, create an empty project); Search Console (read sites and sitemaps, submit sitemap). |
+| Read tools only | People, Drive Activity, and Sites. Sites retains a legacy Drive-backed `write` OAuth setting; it does not register a Sites write tool. |
+| No plugin tools | Drive Labels, Analytics, YouTube, Photos, AdSense, and Photos Picker retain OAuth catalog entries but are not exposed as agent tools. Google Ads, Groups, Keep, and Workspace Admin remain unavailable. |
 
-Write gaps are intentional: Slides, Sites, Apps Script, Search Console, Classroom, Drive Activity, Drive Labels, People, Analytics, YouTube, Photos, AdSense, and Photos Picker have no plugin write tools in this checkout, despite some gog commands or OAuth write-capable presets. They remain configuration-only or read-only rather than exposing broad or unverified operations. Google Chat writes use user OAuth only; a tool parameter cannot authenticate user consent.
+All registered read calls use `--readonly`, including when the same service is in `write` mode. Write tools are unavailable in `read` and `off`. Google Chat sends use user OAuth only. Existing `write` settings may expose new tools on upgrade; review the policy before installing a newer version.
+
+## First-time setup and changing access later
+
+When you first ask to use or connect Google Workspace and access has not been set up, the agent guides you through choosing the services and their modes. You can also ask to change them later, for example: “Set Gmail and Chat to read/write and leave everything else as it is,” or “Set Chat back to read-only.” The agent should show the exact changes before asking for confirmation. It should not prompt again on every conversation, or turn on writes just because a write tool is missing.
+
+The setting is **Gateway-wide**, not a per-user or per-account preference. Only an authorized Gateway administrator can approve changes, and the agent may apply them only through an approved configuration mechanism. `off` disables the service's tools, `read` enables its existing read tools, and `write` enables its existing read and write tools. Some modes are accepted for OAuth only; check tool availability above before offering them as working capabilities. New setups should start with the minimum access the user needs.
+
+### Where and how to change it
+
+On the Gateway host, using its active OpenClaw profile:
+
+```sh
+openclaw config file
+openclaw config get plugins.entries.google-workspace.config.serviceAccess --json
+```
+
+The first command locates the active `openclaw.json`; the second reads just the relevant settings. `config.example.json` in this repository is a template, not the live config. For multiple changes, save a patch like this as `workspace-access.patch.json` (include only confirmed changes):
+
+```json
+{
+  "plugins": {
+    "entries": {
+      "google-workspace": {
+        "config": {
+          "serviceAccess": { "gmail": "write", "chat": "read" }
+        }
+      }
+    }
+  }
+}
+```
+
+Validate and apply the same patch, then verify the saved modes:
+
+```sh
+openclaw config patch --file workspace-access.patch.json --dry-run
+openclaw config patch --file workspace-access.patch.json
+openclaw config get plugins.entries.google-workspace.config.serviceAccess --json
+```
+
+This merges only the specified service keys. Leave `allowedAccounts`, OAuth client settings, secrets, and unrelated configuration untouched. If permissions or deployment policy prevent the change, give the administrator the exact patch instead of bypassing controls. For externally managed config, change its authoritative deployment source. Keep at least one ordinary OAuth service enabled; to turn off the whole integration, ask the administrator to disable the plugin instead. Drive, Docs, Slides, Sheets, and Sites must agree on `read` or `write` when enabled, so confirm any linked changes as part of the same patch.
+
+Follow the CLI's reload guidance and verify the tools before claiming the change is active. For first-time connection or after changing the modes, start fresh Google authorization for the exact affected account before use. The user must approve at Google; check `google_workspace_auth_status` after they finish and report any remaining limitations. A downgrade restricts plugin tools but does not revoke existing Google grants or stored tokens; revocation is separate. `write` does not confirm individual sends or other mutations.
 
 ## Messaging safeguards
 
@@ -74,4 +121,8 @@ Review each old list entry and keep only the services you need. Select `write` e
 
 Run `npm run build`, `npm test`, `openclaw plugins validate --root . --json`, `npm pack --dry-run`, and `git diff --check`. The plugin uses `definePluginEntry` to register the HTTP callback. Use `scripts/live-smoke.sh` for version and status checks only.
 
-Version 0.2.0 keeps messaging guidance in plugin metadata and documentation; the plugin bundles no standalone skills.
+The manifest delivers the [Google Workspace agent skill](skills/google-workspace-gog/SKILL.md) with setup, access-change, and messaging guidance. The skill does not grant administrative permissions or change the configuration at install time.
+
+### Publish to ClawHub
+
+The Gitea release workflow publishes the code plugin `@komelt/google-workspace` from an exact `vMAJOR.MINOR.PATCH` tag, including a tag on a feature-branch commit. A branch push by itself does not publish. Keep `package.json`, `package-lock.json`, and `openclaw.plugin.json` on the same version; rebuild and test before tagging the release commit. Push the branch and tag without force, then verify the Gitea release job and the matching ClawHub version. The job mirrors the tagged commit to GitHub first and uses the repository's configured `GH_MIRROR_TOKEN` and `CLAWHUB_TOKEN` secrets. Never include these in commits or command output.

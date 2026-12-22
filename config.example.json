@@ -1,6 +1,6 @@
 {
   "gogBinary": "gog",
-  "publicOrigin": "https://claw.podjetni.si",
+  "publicOrigin": "https://gateway.example.com",
   "allowedAccounts": [
     "user@example.com"
   ],

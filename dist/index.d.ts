@@ -30,7 +30,7 @@ export declare function validate(c?: Config): {
     serviceAccess: Readonly<ServiceAccess>;
     oauthServices: readonly ("drive" | "gmail" | "calendar" | "chat" | "classroom" | "driveactivity" | "drivelabels" | "docs" | "slides" | "contacts" | "tasks" | "sheets" | "people" | "forms" | "sites" | "meet" | "appscript" | "analytics" | "searchconsole" | "youtube" | "photos" | "adsense" | "ads" | "photospicker" | "groups" | "keep" | "admin")[];
     scopeArgv: readonly string[];
-    publicOrigin: string;
+    publicOrigin: string | undefined;
     timeoutMs: number;
     maxOutputBytes: number;
     gogBinary?: string;
@@ -71,6 +71,8 @@ export declare const writeArgv: {
     tasksAdd: (tasklist: string, title: string, account: string, notes?: string, due?: string, parent?: string) => string[];
     meetCreate: (account: string, access?: string) => string[];
     chatSend: (space: string, text: string, account: string, thread?: string) => string[];
+    slidesCreate: (title: string, account: string) => string[];
+    slidesNewSlide: (presentation: string, account: string) => string[];
     formsCreate: (title: string, account: string, description?: string) => string[];
     formsUpdate: (formId: string, account: string, title?: string, description?: string, quiz?: string) => string[];
 };
@@ -81,6 +83,8 @@ export declare const readArgv: {
     driveSearch: (query: string, account: string) => string[];
     sheetsGet: (spreadsheet: string, range: string, account: string) => string[];
     docsGet: (document: string, account: string) => string[];
+    formsGet: (formId: string, account: string) => string[];
+    slidesInfo: (presentation: string, account: string) => string[];
     contactsSearch: (query: string, account: string) => string[];
     peopleSearch: (query: string, account: string) => string[];
     tasksList: (tasklist: string, account: string) => string[];

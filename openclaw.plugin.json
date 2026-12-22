@@ -2,13 +2,14 @@
   "id": "google-workspace",
   "name": "Google Workspace",
   "description": "Account-scoped Google Workspace reads and explicitly opt-in, least-privilege writes through gog; external sends retain preview and confirmation safeguards.",
-  "version": "0.2.6",
+  "version": "0.3.0",
   "activation": {
     "onStartup": true
   },
   "categories": [
     "productivity"
   ],
+  "skills": ["./skills"],
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -28,7 +29,7 @@
       },
       "publicOrigin": {
         "type": "string",
-        "default": "https://claw.podjetni.si"
+        "description": "External HTTPS origin of this Gateway. No default. Required to start Google OAuth; do not include the callback path."
       },
       "allowedAccounts": {
         "type": "array",
@@ -84,7 +85,7 @@
           "calendar": {
             "type": "string",
             "title": "Google Calendar",
-            "description": "Authorizes reading or writing calendars. The plugin tool lists events.",
+            "description": "Read lists events; write also enables event creation and updates.",
             "enum": [
               "off",
               "read",
@@ -95,7 +96,7 @@
           "chat": {
             "type": "string",
             "title": "Google Chat",
-            "description": "Authorizes reading or writing Chat resources. Plugin tools list spaces and read messages and threads.",
+            "description": "Read lists spaces and reads messages and threads; write also enables user-OAuth message sending.",
             "enum": [
               "off",
               "read",
@@ -106,7 +107,7 @@
           "classroom": {
             "type": "string",
             "title": "Google Classroom",
-            "description": "Authorizes reading or writing Classroom resources for manual or future use.",
+            "description": "Read gets a course; write also enables creation of a provisioned course.",
             "enum": [
               "off",
               "read",
@@ -117,7 +118,7 @@
           "drive": {
             "type": "string",
             "title": "Google Drive",
-            "description": "Authorizes reading or writing Drive files. Shares the Drive grant with Docs, Slides, Sheets, and Sites. The plugin tool searches Drive.",
+            "description": "Read searches Drive; write also enables folder creation and file copying. Shares the Drive grant with Docs, Slides, Sheets, and Sites.",
             "enum": [
               "off",
               "read",
@@ -148,7 +149,7 @@
           "docs": {
             "type": "string",
             "title": "Google Docs",
-            "description": "Authorizes reading or editing documents with Drive access for file operations. The plugin tool fetches documents.",
+            "description": "Read fetches documents; write also enables document creation and bounded updates. Shares the Drive grant.",
             "enum": [
               "off",
               "read",
@@ -159,7 +160,7 @@
           "slides": {
             "type": "string",
             "title": "Google Slides",
-            "description": "Authorizes reading or editing presentations with Drive access for file operations.",
+            "description": "Read gets presentation metadata; write also creates presentations and appends blank slides. Shares the Drive grant.",
             "enum": [
               "off",
               "read",
@@ -170,7 +171,7 @@
           "contacts": {
             "type": "string",
             "title": "Google Contacts",
-            "description": "Authorizes reading or editing contacts. The plugin tool searches contacts.",
+            "description": "Read searches contacts; write also enables contact creation.",
             "enum": [
               "off",
               "read",
@@ -181,7 +182,7 @@
           "tasks": {
             "type": "string",
             "title": "Google Tasks",
-            "description": "Authorizes reading or editing tasks. The plugin tool lists tasks.",
+            "description": "Read lists tasks; write also enables task creation.",
             "enum": [
               "off",
               "read",
@@ -192,7 +193,7 @@
           "sheets": {
             "type": "string",
             "title": "Google Sheets",
-            "description": "Authorizes reading or editing spreadsheets with Drive access for file operations. The plugin tool reads spreadsheet values.",
+            "description": "Read gets spreadsheet values; write also enables exact-range value updates. Shares the Drive grant.",
             "enum": [
               "off",
               "read",
@@ -213,7 +214,7 @@
           "forms": {
             "type": "string",
             "title": "Google Forms",
-            "description": "Authorizes reading or editing forms and reading form responses.",
+            "description": "Read gets a form and its questions; write also enables form creation and settings updates. No tool reads submissions.",
             "enum": [
               "off",
               "read",
@@ -224,7 +225,7 @@
           "sites": {
             "type": "string",
             "title": "Google Sites",
-            "description": "Authorizes reading or writing Sites files through the same Drive scope used by Google Drive.",
+            "description": "The plugin can only read Sites metadata. Legacy write config affects the shared Drive OAuth scope but does not enable a Sites write tool.",
             "enum": [
               "off",
               "read",
@@ -235,7 +236,7 @@
           "meet": {
             "type": "string",
             "title": "Google Meet",
-            "description": "Authorizes reading meeting spaces or creating and editing them. The plugin tool looks up meeting spaces.",
+            "description": "Read looks up meeting spaces; write also enables creation of a meeting space.",
             "enum": [
               "off",
               "read",
@@ -246,7 +247,7 @@
           "appscript": {
             "type": "string",
             "title": "Google Apps Script",
-            "description": "Authorizes reading or editing Apps Script projects and deployments.",
+            "description": "Read gets project metadata; write also creates an empty project. The plugin cannot execute Apps Script code.",
             "enum": [
               "off",
               "read",
@@ -267,7 +268,7 @@
           "searchconsole": {
             "type": "string",
             "title": "Google Search Console",
-            "description": "Authorizes reading Search Console data or managing supported resources such as sitemaps.",
+            "description": "Read lists sites and sitemaps; write also enables sitemap submission.",
             "enum": [
               "off",
               "read",
@@ -449,11 +450,23 @@
       "google_workspace_docs_create",
       "google_workspace_docs_update",
       "google_workspace_contacts_create",
+      "google_workspace_forms_get",
+      "google_workspace_slides_get",
+      "google_workspace_slides_create",
+      "google_workspace_slides_add_blank_slide",
       "google_workspace_forms_create",
       "google_workspace_forms_update",
       "google_workspace_tasks_create",
       "google_workspace_meet_create",
-      "google_workspace_chat_send_message"
+      "google_workspace_chat_send_message",
+      "google_workspace_classroom_course_get",
+      "google_workspace_classroom_course_create",
+      "google_workspace_appscript_project_get",
+      "google_workspace_appscript_project_create",
+      "google_workspace_searchconsole_sites_list",
+      "google_workspace_searchconsole_sitemaps_list",
+      "google_workspace_searchconsole_sitemap_submit",
+      "google_workspace_sites_get"
     ]
   }
 }
