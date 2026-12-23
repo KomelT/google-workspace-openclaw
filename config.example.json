@@ -1,5 +1,7 @@
 {
   "gogBinary": "gog",
+  "gogHome": "/var/lib/openclaw/gog",
+  "oauthClient": "default",
   "publicOrigin": "https://gateway.example.com",
   "allowedAccounts": [
     "user@example.com"

@@ -4,11 +4,101 @@ Account-scoped Google Workspace tools using **gog v0.48.2**. Reads run with `--r
 
 ## Fresh deployment prerequisites
 
-Install gog v0.48.2 on the Gateway host and verify exact commands with gog --help. Set GOG_HOME to a dedicated directory and use the same GOG_HOME as the Gateway process. Use a secure OS keyring. Manage GOG_KEYRING_PASSWORD in the service manager/secret environment, never OpenClaw config, shell history, or this repository.
+When the enabled plugin starts in the Gateway after installation, it checks
+local `gog` readiness in the background. It never installs software or changes
+configuration. On first use the agent runs `google_workspace_setup_status` and
+guides the administrator through any missing steps. Before `allowedAccounts`
+and `serviceAccess` are set, only that diagnostic is available; no OAuth or
+Workspace operations are registered.
 
-In Google Cloud, select a project, enable the APIs for the services you select, configure the OAuth consent screen (identity, support/developer contact, scopes, and test users where applicable), and create the appropriate OAuth client JSON. Import that JSON using the gog v0.48.2 command shown by gog auth --help; verify flags against that help output. oauthClient is the gog client name/alias, not a secret or JSON filename.
+### Install and verify gog on the Gateway
 
-Configure `allowedAccounts`, `serviceAccess`, and `gogHome`. Set `oauthClient` if using a named gog client. Set `plugins.entries.google-workspace.config.publicOrigin` to your Gateway’s external HTTPS origin (scheme, hostname and optional port only). In your Google OAuth client, register that origin followed by `/plugins/google-workspace/oauth/callback` as the exact authorized redirect URI. For example, `https://gateway.example.com` uses `https://gateway.example.com/plugins/google-workspace/oauth/callback`; replace the example hostname. If upgrading from a version that supplied a default origin, set your own origin before reconnecting. Without it, existing authenticated tools can still run, but new OAuth flows cannot start.
+Install **exactly v0.48.2**, under the OS account that runs the Gateway (not a
+developer's login), and use an absolute binary path in plugin config. The
+official release is
+[`openclaw/gogcli` v0.48.2](https://github.com/openclaw/gogcli/releases/tag/v0.48.2).
+Its published assets at that release are:
+
+```
+gogcli_0.48.2_linux_amd64.tar.gz
+gogcli_0.48.2_linux_arm64.tar.gz
+gogcli_0.48.2_darwin_amd64.tar.gz
+gogcli_0.48.2_darwin_arm64.tar.gz
+gogcli_0.48.2_windows_amd64.zip
+gogcli_0.48.2_windows_arm64.zip
+```
+
+Choose the asset for the Gateway OS/architecture from that release page (do
+not guess a filename or use a third-party mirror), download it without piping
+it to a shell, and verify it against the release's `checksums.txt` before
+extracting. For example, on a Linux Gateway:
+
+```sh
+set -eu
+asset=gogcli_0.48.2_linux_amd64.tar.gz   # use linux_arm64 when appropriate
+base=https://github.com/openclaw/gogcli/releases/download/v0.48.2
+curl --fail --location --remote-name "$base/$asset"
+curl --fail --location --remote-name "$base/checksums.txt"
+grep "  $asset\$" checksums.txt | sha256sum --check -
+mkdir -p gogcli-0.48.2
+tar -xzf "$asset" -C gogcli-0.48.2
+sudo install -o root -g root -m 0755 gogcli-0.48.2/gog /usr/local/bin/gog
+```
+
+The archive's `gog` member and the checksum must both be checked; stop if
+either is absent or mismatched. Homebrew is optional on macOS/Linux:
+`brew install openclaw/tap/gogcli`, followed immediately by
+`gog --version`; keep it only if the output is exactly `v0.48.2` (otherwise
+install the verified release asset instead). Go installs using `@latest` are
+not acceptable for this pinned plugin.
+
+As the Gateway OS account, verify the binary and its command contract:
+
+```sh
+gateway_user=openclaw  # replace with the actual Gateway OS account
+sudo -u "$gateway_user" -- /usr/local/bin/gog --version
+sudo -u "$gateway_user" -- /usr/local/bin/gog --help
+sudo -u "$gateway_user" -- /usr/local/bin/gog auth add --help
+sudo -u "$gateway_user" -- /usr/local/bin/gog auth credentials set --help
+```
+
+The first command must report v0.48.2. Set `gogBinary` to
+`/usr/local/bin/gog` (or the verified absolute path), never merely `gog`.
+
+### Shared state and keyring
+
+Create one dedicated home owned by the Gateway OS account and keep it private;
+the same path must be used by the Gateway service and administrator checks:
+
+```sh
+sudo install -d -o "$gateway_user" -g "$(id -gn "$gateway_user")" -m 0700 /var/lib/openclaw/gog
+sudo -u "$gateway_user" -- /usr/local/bin/gog --home /var/lib/openclaw/gog --version
+```
+
+Set config `gogHome` to `/var/lib/openclaw/gog`. On a desktop
+Gateway use the OS keyring (Secret Service/Keychain/Credential Manager). On a
+headless Linux service, use gog's encrypted file backend only when an OS
+keyring is unavailable. Select it in the dedicated gog home as the Gateway
+account (`gog --home /var/lib/openclaw/gog auth keyring file`); the plugin
+strips environment overrides such as `GOG_KEYRING_BACKEND`. Supply
+`GOG_KEYRING_PASSWORD` through the Gateway service manager's secret facility.
+Never put that password, OAuth JSON, tokens, authorization codes, or client
+secret in OpenClaw config, a command line, shell history, logs, or chat.
+If the service needs an environment variable, configure it in the service
+manager and confirm the Gateway process receives it; do not paste the value
+to the agent.
+
+In Google Cloud, select a project, enable the APIs for the services you select, configure the OAuth consent screen (identity, support/developer contact, scopes, and test users where applicable), and create the appropriate OAuth client JSON. The official [v0.48.2 quickstart](https://github.com/openclaw/gogcli/blob/v0.48.2/docs/quickstart.md) documents a **Desktop app** client for its normal local/loopback flow, and the [v0.48.2 auth-add reference](https://github.com/openclaw/gogcli/blob/v0.48.2/docs/commands/gog-auth-add.md) documents `--remote` and `--redirect-uri`. This plugin instead uses that remote flow with the Gateway callback, so the client must accept the plugin's exact HTTPS callback URI; Google Cloud commonly requires a **Web application** client for a non-loopback HTTPS redirect. Do not promise that a Desktop client accepts this custom URI. If the selected client type rejects it, create the permitted Web client and use that JSON; do not weaken the callback or fall back to an unregistered URI. Import as the Gateway OS account, using its configured keyring without printing any secrets (verify with `--help`):
+
+```sh
+/usr/local/bin/gog --home /var/lib/openclaw/gog \
+  --client work auth credentials set /secure/path/client_secret.json
+```
+
+For the default client omit `--client work`. `oauthClient` is the gog client
+name/alias, not a secret or JSON filename.
+
+Configure `allowedAccounts`, `serviceAccess`, and `gogHome`; set `gogBinary` to the verified absolute path. Set `oauthClient` if using a named gog client. Set `plugins.entries.google-workspace.config.publicOrigin` to your Gateway’s external HTTPS origin (scheme, hostname and optional port only). In the selected Google OAuth client, register that origin followed by `/plugins/google-workspace/oauth/callback` as the exact authorized redirect URI. For example, `https://gateway.example.com` uses `https://gateway.example.com/plugins/google-workspace/oauth/callback`; replace the example hostname. If upgrading from a version that supplied a default origin, set your own origin before reconnecting. Without it, existing authenticated tools can still run, but new OAuth flows cannot start.
 
 Put the Gateway behind a reverse proxy/TLS route forwarding this exact path. Ensure the externally visible origin and certificate match Google Cloud. Install the plugin, reload/restart the Gateway according to deployment procedure, then verify registration and run gog --version, gog auth status, and repository smoke/tests. Never put tokens, authorization codes, or keyring passwords in config/logs. GOG_KEYRING_PASSWORD must be supplied outside OpenClaw config (for example a service secret environment).
 

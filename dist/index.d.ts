@@ -26,12 +26,24 @@ export type Pending = AuthRequest & {
     readonly state: string;
     readonly created: number;
 };
-export declare function validate(c?: Config): {
+declare function validateSetupConfig(c: Config): {
     oauthClient: string;
+    publicOrigin: string | undefined;
+    timeoutMs: number;
+    maxOutputBytes: number;
+    attachmentRoots: string[];
+    gogBinary?: string;
+    gogHome?: string;
+    keyringPassword?: string;
+    allowedAccounts?: string[];
+    serviceAccess?: ServiceAccess;
+};
+export declare function validate(c?: Config): {
     allowedAccounts: string[];
     serviceAccess: Readonly<ServiceAccess>;
     oauthServices: readonly ("gmail" | "calendar" | "chat" | "classroom" | "drive" | "driveactivity" | "drivelabels" | "docs" | "slides" | "contacts" | "tasks" | "sheets" | "people" | "forms" | "sites" | "meet" | "appscript" | "analytics" | "searchconsole" | "youtube" | "photos" | "adsense" | "ads" | "photospicker" | "groups" | "keep" | "admin")[];
     scopeArgv: readonly string[];
+    oauthClient: string;
     publicOrigin: string | undefined;
     timeoutMs: number;
     maxOutputBytes: number;
@@ -59,7 +71,9 @@ type Run = {
     overflow: boolean;
     spawnError: boolean;
 };
-export declare function run(bin: string, args: string[], cfg: ReturnType<typeof validate>, signal?: AbortSignal): Promise<Run>;
+export declare function run(bin: string, args: string[], cfg: ReturnType<typeof validateSetupConfig>, signal?: AbortSignal, options?: {
+    allowMissingKeyringPassword?: boolean;
+}): Promise<Run>;
 export declare const writeArgv: {
     gmailSend: (to: string, subject: string, body: string, account: string, cc?: string, bcc?: string) => string[];
     gmailDraftCreate: (to: string, subject: string, body: string, account: string, cc?: string, bcc?: string) => string[];
@@ -103,6 +117,24 @@ export declare const readArgv: {
     chatMessages: (space: string, account: string) => string[];
     chatThread: (space: string, thread: string, account: string) => string[];
 };
+export type GoogleWorkspaceSetupStatus = {
+    executable: {
+        status: 'available' | 'missing' | 'unsupported' | 'unavailable';
+        version?: string;
+    };
+    localCredentials: {
+        status: 'present' | 'missing' | 'unknown';
+        client: string;
+    };
+    providerAuth: {
+        status: 'not_checked';
+        account?: string;
+        reason: string;
+    };
+    nextStepCodes: string[];
+    ready: boolean;
+};
+export declare function inspectGoogleWorkspaceSetup(bin: string, client: string, cfg: ReturnType<typeof validateSetupConfig>, account?: string): Promise<GoogleWorkspaceSetupStatus>;
 declare const entry: {
     id: string;
     name: string;

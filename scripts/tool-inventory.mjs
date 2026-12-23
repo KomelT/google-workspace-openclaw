@@ -13,7 +13,7 @@ function toolsFor(serviceAccess) {
     registerHttpRoute() {},
   });
   for (const name of names) registered.add(name);
-  return names.filter(name => !['google_workspace_auth_status', 'google_workspace_oauth_start'].includes(name));
+  return names.filter(name => !['google_workspace_auth_status', 'google_workspace_oauth_start', 'google_workspace_setup_status'].includes(name));
 }
 const rows = Object.entries(services).map(([service, schema]) => {
   const modes = schema.enum ?? [];

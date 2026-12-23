@@ -20,7 +20,7 @@ const CONFIG_KEYS = new Set([
     'gogBinary', 'gogHome', 'oauthClient', 'keyringPassword', 'publicOrigin',
     'allowedAccounts', 'serviceAccess', 'timeoutMs', 'maxOutputBytes', 'attachmentRoots',
 ]);
-export function validate(c = {}) {
+function validateSetupConfig(c) {
     if (!c || typeof c !== 'object' || Array.isArray(c) ||
         Object.keys(c).some(key => !CONFIG_KEYS.has(key))) {
         throw new Error('Invalid Google Workspace settings. Replace legacy allowedServices with serviceAccess.');
@@ -39,9 +39,6 @@ export function validate(c = {}) {
     if (c.oauthClient !== undefined && (typeof c.oauthClient !== 'string' || !c.oauthClient.trim())) {
         throw new Error('oauthClient must be a nonempty gog client name');
     }
-    if (!Array.isArray(c.allowedAccounts) || !c.allowedAccounts.length || c.allowedAccounts.some(a => typeof a !== 'string' || !EMAIL.test(a)))
-        throw new Error('allowedAccounts must be nonempty email list');
-    const oauth = validateServiceAccess(c.serviceAccess);
     if (c.attachmentRoots !== undefined && (!Array.isArray(c.attachmentRoots) ||
         c.attachmentRoots.length > 16 ||
         c.attachmentRoots.some(root => typeof root !== 'string' || !root || !path.isAbsolute(root) ||
@@ -51,15 +48,19 @@ export function validate(c = {}) {
     return {
         ...c,
         oauthClient: c.oauthClient?.trim() ?? 'default',
-        allowedAccounts: [...c.allowedAccounts],
-        serviceAccess: oauth.access,
-        oauthServices: Object.freeze(oauth.services),
-        scopeArgv: Object.freeze(oauth.scopeArgv),
         publicOrigin,
         timeoutMs: Math.max(1000, Math.min(120000, c.timeoutMs ?? 30000)),
         maxOutputBytes: Math.max(1024, Math.min(2000000, c.maxOutputBytes ?? 500000)),
         attachmentRoots: [...(c.attachmentRoots ?? [])],
     };
+}
+export function validate(c = {}) {
+    const setup = validateSetupConfig(c);
+    if (!Array.isArray(c.allowedAccounts) || !c.allowedAccounts.length || c.allowedAccounts.some(a => typeof a !== 'string' || !EMAIL.test(a)))
+        throw new Error('allowedAccounts must be nonempty email list');
+    const oauth = validateServiceAccess(c.serviceAccess);
+    return { ...setup, allowedAccounts: [...c.allowedAccounts], serviceAccess: oauth.access,
+        oauthServices: Object.freeze(oauth.services), scopeArgv: Object.freeze(oauth.scopeArgv) };
 }
 export class StateStore {
     root;
@@ -141,7 +142,8 @@ function gogEnvironment(home, keyringPassword) {
         if (CREDENTIAL_ENV_OVERRIDES.has(name.toUpperCase()))
             delete env[name];
     }
-    env.GOG_KEYRING_PASSWORD = keyringPassword;
+    if (keyringPassword)
+        env.GOG_KEYRING_PASSWORD = keyringPassword;
     if (home)
         env.GOG_HOME = home;
     return env;
@@ -174,9 +176,9 @@ const chatThread = (x, space) => {
 function abortError(signal) {
     return signal.reason ?? new DOMException('The operation was aborted', 'AbortError');
 }
-export function run(bin, args, cfg, signal) {
+export function run(bin, args, cfg, signal, options) {
     const keyringPassword = cfg.keyringPassword ?? getPreparedPluginSecretInput('google-workspace', 'keyringPassword').value ?? process.env.GOG_KEYRING_PASSWORD;
-    if (!keyringPassword)
+    if (!keyringPassword && !options?.allowMissingKeyringPassword)
         return Promise.reject(new Error('keyringPassword is unavailable'));
     if (signal?.aborted)
         return Promise.reject(abortError(signal));
@@ -340,13 +342,117 @@ export const readArgv = {
     chatMessages: (space, account) => ['chat', 'messages', 'list', space, '--account', account, '--max', '100', '--wrap-untrusted', '--readonly', '--json', '--no-input'],
     chatThread: (space, thread, account) => ['chat', 'messages', 'list', space, '--thread', thread, '--account', account, '--max', '100', '--wrap-untrusted', '--readonly', '--json', '--no-input'],
 };
+const SUPPORTED_GOG_VERSION = 'v0.48.2';
+function versionTuple(value) {
+    const m = value.match(/(?:^|[^0-9])v?(\d+)\.(\d+)\.(\d+)(?:[^0-9]|$)/);
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+function diagnosticJson(r) {
+    if (r.timedOut || r.overflow || r.spawnError || r.code !== 0)
+        return null;
+    try {
+        return JSON.parse(r.stdout);
+    }
+    catch {
+        return null;
+    }
+}
+function credentialNames(value) {
+    if (!value || typeof value !== 'object' || !Array.isArray(value.clients))
+        return [];
+    return value.clients.flatMap((item) => {
+        if (!item || typeof item !== 'object')
+            return [];
+        // gog may report aliases derived from domainMap without a stored client
+        // credential. Only a nonempty path proves that this client is configured.
+        if (typeof item.path !== 'string' || !item.path.trim())
+            return [];
+        const name = item.name ?? item.client;
+        return typeof name === 'string' && /^[A-Za-z0-9_.-]{1,128}$/.test(name) ? [name] : [];
+    });
+}
+export async function inspectGoogleWorkspaceSetup(bin, client, cfg, account) {
+    const base = { providerAuth: { status: 'not_checked', ...(account ? { account } : {}),
+            reason: 'Local diagnostics do not contact Google and do not verify provider OAuth.' } };
+    const diagnosticCfg = { ...cfg, timeoutMs: Math.min(cfg.timeoutMs, 5000), maxOutputBytes: Math.min(cfg.maxOutputBytes, 64 * 1024) };
+    const versionRun = await run(bin, ['--version'], diagnosticCfg, undefined, { allowMissingKeyringPassword: true });
+    if (versionRun.spawnError)
+        return { ...base, executable: { status: 'missing' }, localCredentials: { status: 'unknown', client }, nextStepCodes: ['GOG_MISSING_EXECUTABLE'], ready: false };
+    if (versionRun.timedOut || versionRun.overflow || versionRun.code !== 0) {
+        return { ...base, executable: { status: 'unavailable' }, localCredentials: { status: 'unknown', client }, nextStepCodes: ['GOG_EXECUTABLE_UNAVAILABLE'], ready: false };
+    }
+    const version = (versionRun.stdout || versionRun.stderr).trim().split(/\r?\n/)[0] || undefined;
+    const parsedVersion = version ? versionTuple(version) : null;
+    const safeVersion = parsedVersion ? `v${parsedVersion.join('.')}` : undefined;
+    if (safeVersion !== SUPPORTED_GOG_VERSION) {
+        return { ...base, executable: { status: 'unsupported', ...(safeVersion ? { version: safeVersion } : {}) }, localCredentials: { status: 'unknown', client }, nextStepCodes: ['GOG_VERSION_UNSUPPORTED'], ready: false };
+    }
+    const credentialsRun = await run(bin, ['--client', client, 'auth', 'credentials', 'list', '--readonly', '--json', '--no-input'], diagnosticCfg, undefined, { allowMissingKeyringPassword: true });
+    const data = diagnosticJson(credentialsRun);
+    const names = credentialNames(data);
+    if (!data || typeof data !== 'object' || !Array.isArray(data.clients)) {
+        return { ...base, executable: { status: 'available', version: safeVersion }, localCredentials: { status: 'unknown', client }, nextStepCodes: ['GOG_CREDENTIALS_CHECK_UNAVAILABLE'], ready: false };
+    }
+    const present = names.includes(client);
+    return { ...base, executable: { status: 'available', version: safeVersion },
+        localCredentials: { status: present ? 'present' : 'missing', client },
+        nextStepCodes: present ? ['PROVIDER_AUTH_NOT_CHECKED'] : ['GOG_CLIENT_CREDENTIALS_MISSING'],
+        ready: present };
+}
 const ok = (x) => jsonResult(x);
+function registerGogReadiness(api, cfg, authorizeAccount) {
+    const home = cfg.gogHome || process.env.GOG_HOME || undefined;
+    const keyringConfigured = () => Boolean(cfg.keyringPassword ??
+        getPreparedPluginSecretInput('google-workspace', 'keyringPassword').value ?? process.env.GOG_KEYRING_PASSWORD);
+    const check = async (account) => {
+        const result = await inspectGoogleWorkspaceSetup(cfg.gogBinary ?? 'gog', cfg.oauthClient, { ...cfg, gogHome: home }, account);
+        const configuration = { servicesConfigured: Boolean(authorizeAccount), keyringPasswordConfigured: keyringConfigured(), publicOriginConfigured: Boolean(cfg.publicOrigin) };
+        return { ...result, configuration, nextStepCodes: [
+                ...result.nextStepCodes.filter(code => code !== 'PROVIDER_AUTH_NOT_CHECKED'),
+                ...(!configuration.servicesConfigured ? ['WORKSPACE_SERVICE_ACCESS_REQUIRED'] : []),
+                ...(!configuration.keyringPasswordConfigured ? ['GOG_KEYRING_PASSWORD_REQUIRED'] : []),
+                ...(!configuration.publicOriginConfigured ? ['WORKSPACE_PUBLIC_ORIGIN_REQUIRED'] : []),
+                ...(result.ready ? ['PROVIDER_AUTH_NOT_CHECKED'] : []),
+            ], ready: result.ready && configuration.servicesConfigured && configuration.keyringPasswordConfigured };
+    };
+    api.registerTool({
+        name: 'google_workspace_setup_status',
+        description: 'First-use local Google Workspace diagnostics: check gog, OAuth client credentials, and Gateway setup without contacting Google, authorizing accounts, or changing configuration. Does not verify provider authentication.',
+        parameters: schema(authorizeAccount ? { account: { type: 'string' } } : {}, []),
+        execute: async (_id, params) => {
+            if (Object.keys(params).some(key => key !== 'account'))
+                throw new Error('setup status accepts only optional account');
+            if (params.account !== undefined && !authorizeAccount)
+                throw new Error('Configure allowedAccounts and serviceAccess first');
+            return ok(await check(params.account === undefined ? undefined : authorizeAccount(params.account)));
+        },
+    });
+    // Service registration is inert during tool inspection. At Gateway startup,
+    // run the bounded check without delaying the rest of the Gateway.
+    api.registerService?.({
+        id: 'google-workspace-gog-readiness',
+        start() {
+            void check().then(status => {
+                const blockers = status.nextStepCodes.filter(code => code !== 'PROVIDER_AUTH_NOT_CHECKED');
+                if (blockers.length)
+                    api.logger?.warn?.(`[google-workspace] setup guidance: ${blockers.join(', ')}; see plugin README and google_workspace_setup_status`);
+            }).catch(() => {
+                api.logger?.warn?.('[google-workspace] setup diagnostics unavailable');
+            });
+        },
+    });
+}
 const entry = definePluginEntry({
     id: 'google-workspace',
     name: 'Google Workspace',
     description: 'Account-scoped Google Workspace reads and explicitly opt-in, least-privilege writes through gog; external sends retain preview and confirmation safeguards.',
     register(api) {
-        const cfg = validate((api.pluginConfig ?? {}));
+        const raw = (api.pluginConfig ?? {});
+        if (raw.allowedAccounts === undefined && raw.serviceAccess === undefined) {
+            registerGogReadiness(api, validateSetupConfig(raw));
+            return;
+        }
+        const cfg = validate(raw);
         const home = cfg.gogHome || process.env.GOG_HOME || undefined;
         const store = new StateStore(home ?? process.env.HOME ?? '/tmp');
         const bin = cfg.gogBinary ?? 'gog';
@@ -443,7 +549,16 @@ const entry = definePluginEntry({
             };
             await store.cleanup();
             await clearGogManualOauthStates(home);
-            const j = parseResult(await runAuth(request, ['--step', '1']));
+            const oauthStep = await runAuth(request, ['--step', '1']);
+            if (oauthStep.spawnError)
+                throw new Error('GOG_MISSING_EXECUTABLE: install gog and retry; no configuration was changed.');
+            if (oauthStep.timedOut)
+                throw new Error('GOG_OAUTH_SETUP_TIMEOUT: inspect local gog setup and retry; no configuration was changed.');
+            if (oauthStep.overflow)
+                throw new Error('GOG_OAUTH_SETUP_OUTPUT_LIMIT: inspect local gog setup and retry; no configuration was changed.');
+            if (oauthStep.code !== 0)
+                throw new Error('GOG_CLIENT_CREDENTIALS_MISSING_OR_UNAVAILABLE: use google_workspace_setup_status, then configure the selected gog OAuth client; no configuration was changed.');
+            const j = parseResult(oauthStep);
             if (j?.state_reused === true)
                 throw new Error('OAuth start reused an existing state');
             const raw = j?.auth_url;
@@ -593,6 +708,7 @@ const entry = definePluginEntry({
         registerChatExtraTools(cfg.serviceAccess, account, call, tool);
         registerCoreExtraTools(cfg.serviceAccess, account, call, tool);
         registerSpecialistExtraTools(cfg.serviceAccess, account, call, tool);
+        registerGogReadiness(api, cfg, account);
     },
 });
 export default entry;

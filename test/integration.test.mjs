@@ -17,6 +17,7 @@ const writable = new Set('gmail calendar chat classroom drive docs slides contac
 const readable = catalog.filter(service => !unavailable.has(service));
 const allRead = Object.fromEntries(readable.map(service => [service, 'read']));
 const oauthTools = ['google_workspace_oauth_start', 'google_workspace_auth_status'];
+const setupTool = 'google_workspace_setup_status';
 const tmp = [];
 after(async () => Promise.all(tmp.map(dir => rm(dir, { recursive: true, force: true }))));
 const overrideNames = [
@@ -88,10 +89,10 @@ const extraTools = access => {
 };
 names.push(...qualified(Object.values(additionalPairs).flatMap(pair => pair.read)));
 test('entry loads',()=>{assert.equal(entry.id,'google-workspace');assert.equal(typeof entry.register,'function')});
-test('all supported tools register when their services are enabled',async()=>assert.deepEqual((await fx()).ts.map(x=>x.name).sort(),[...names, ...extraTools(allRead)].sort()));
+test('all supported tools register when their services are enabled',async()=>assert.deepEqual((await fx()).ts.map(x=>x.name).sort(),[...names, ...extraTools(allRead), setupTool].sort()));
 test('manifest plugin ID matches the entry',async()=>{const m=JSON.parse(await readFile(path.join(ROOT,'openclaw.plugin.json')));assert.equal(m.id,entry.id)});
 test('route exact auth match',async()=>{const f=await fx();assert.deepEqual([f.r.path,f.r.auth,f.r.match],[CALLBACK_PATH,'plugin','exact'])});
-test('network provenance',async()=>assert.ok((await fx()).ts.every(x=>x.resultContentSource==='network')));
+test('network provenance',async()=>assert.ok((await fx()).ts.filter(x=>x.name!==setupTool).every(x=>x.resultContentSource==='network')));
 test('oauth URL state',async()=>{const f=await fx(),x=await f.ts[0].execute('x',{account:A}),j=JSON.parse(x.content[0].text);assert.match(j.url,/accounts.google.com/);assert.match(new URL(j.url).searchParams.get('state'),/^[A-Za-z0-9_-]{32}$/)});
 test('OAuth start uses only the configured Gateway origin and refuses a missing origin', async () => {
   const unconfigured = await fx({ gmail: 'read' }, { publicOrigin: undefined });
@@ -296,13 +297,13 @@ test('a pre-upgrade pending request must start again', async () => {
 
 test('tool registration respects off, read and write', async () => {
   const registered = async access => (await fx(access)).ts.map(tool => tool.name);
-  assert.deepEqual(await registered({ gmail: 'off', calendar: 'off', youtube: 'read' }), [...oauthTools, ...extraTools({ youtube: 'read' })]);
-  assert.deepEqual(await registered({ gmail: 'read' }), [...oauthTools, 'google_workspace_gmail_search', ...extraTools({ gmail: 'read' })]);
+  assert.deepEqual(await registered({ gmail: 'off', calendar: 'off', youtube: 'read' }), [...oauthTools, ...extraTools({ youtube: 'read' }), setupTool]);
+  assert.deepEqual(await registered({ gmail: 'read' }), [...oauthTools, 'google_workspace_gmail_search', ...extraTools({ gmail: 'read' }), setupTool]);
   assert.deepEqual(await registered({ gmail: 'write' }),
-    [...oauthTools, 'google_workspace_gmail_search', 'google_workspace_gmail_send', 'google_workspace_gmail_draft_create', ...extraTools({ gmail: 'write' })]);
+    [...oauthTools, 'google_workspace_gmail_search', 'google_workspace_gmail_send', 'google_workspace_gmail_draft_create', ...extraTools({ gmail: 'write' }), setupTool]);
   assert.deepEqual(await registered({ chat: 'read', driveactivity: 'read' }),
     [...oauthTools, 'google_workspace_drive_activity_query', 'google_workspace_chat_list_spaces',
-      'google_workspace_chat_list_messages', 'google_workspace_chat_list_thread_messages', ...extraTools({ chat: 'read', driveactivity: 'read' })]);
+      'google_workspace_chat_list_messages', 'google_workspace_chat_list_thread_messages', ...extraTools({ chat: 'read', driveactivity: 'read' }), setupTool]);
   const allWrites = Object.fromEntries([...writable].map(service => [service, 'write']));
   const manifest = JSON.parse(await readFile(path.join(ROOT, 'openclaw.plugin.json')));
   assert.deepEqual((await registered({ ...allRead, ...allWrites })).sort(), [...manifest.contracts.tools].sort());
@@ -314,7 +315,7 @@ test('tool registration respects off, read and write', async () => {
   };
   const gmailWrites = qualified(writeByService.gmail);
   const nonGmailWrites = qualified(Object.entries(writeByService).filter(([service]) => service !== 'gmail').flatMap(([, tools]) => tools));
-  assert.deepEqual((await registered({ ...allRead, ...allWrites, gmail: 'read' })).sort(), [...names.filter(name => !gmailWrites.includes(name)), ...nonGmailWrites, ...extraTools({ ...allRead, ...allWrites, gmail: 'read' })].sort());
+  assert.deepEqual((await registered({ ...allRead, ...allWrites, gmail: 'read' })).sort(), [...names.filter(name => !gmailWrites.includes(name)), ...nonGmailWrites, ...extraTools({ ...allRead, ...allWrites, gmail: 'read' }), setupTool].sort());
   for (const service of writable) {
     const readTools = await registered({ [service]: 'read' });
     const extraWrites = extraTools({ [service]: 'write' }).filter(name => !readTools.includes(name));
@@ -405,6 +406,7 @@ test('schema and runtime reject unknown, unavailable and misleading service mode
   const config = { allowedAccounts: [A] };
   const enabled = { ...config, serviceAccess: { gmail: 'read' } };
   assert.ok(checkSchema(enabled));
+  assert.ok(checkSchema({})); // diagnostics only before onboarding
   for (const bad of [
     config, { ...config, serviceAccess: {} }, { ...config, serviceAccess: { gmail: 'off' } },
     { ...enabled, allowedServices: ['gmail'] }, { ...config, allowedServices: ['gmail'] },

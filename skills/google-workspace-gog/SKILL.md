@@ -5,6 +5,47 @@ description: Set up Google Workspace, change which services can read or write, a
 
 # Google Workspace gog
 
+## First-run Gateway readiness (mandatory)
+
+On the first request to use this integration, and before any OAuth or Workspace
+tool, call `google_workspace_setup_status` with **no arguments**. Call it again
+after an administrator installs/fixes gog or when authentication is broken.
+Treat its result as Gateway readiness, not user consent:
+
+- **Missing binary:** explain that the administrator must install the verified
+  gog v0.48.2 release on the Gateway OS account and configure an absolute
+  `gogBinary`; do not install it yourself or claim automatic installation.
+- **Wrong version:** explain that the plugin is pinned to v0.48.2 and ask the
+  administrator to replace/point at a verified binary.
+- **Missing client:** explain that an administrator must create/import the
+  OAuth client using the exact v0.48.2 `gog auth credentials set` command,
+  configure `gogHome`/`oauthClient`, and register the exact public callback.
+
+- **Missing plugin settings or keyring:** guide an authorized administrator to
+  configure `allowedAccounts` and `serviceAccess` together and provision the
+  keyring password through the service manager. If the external HTTPS origin is
+  missing, obtain it from the administrator before starting OAuth; do not guess.
+
+- **Check unavailable:** ask the administrator to verify that the Gateway OS
+  account can execute the configured binary and read the private gog home, then
+  rerun the status tool. An inconclusive check does not prove credentials are absent.
+
+Keep those cases distinct. Do not start OAuth until readiness is verified.
+After a fix, call the status tool again and verify the resulting auth with the
+existing auth/status tools. Never make installation, config, keyring, OAuth
+client, or consent changes automatically.
+
+The admin setup uses a dedicated private `gogHome` shared by the Gateway
+process and checks, an absolute `gogBinary`, and the OS keyring (or gog's
+encrypted file backend with `GOG_KEYRING_PASSWORD` supplied only by the
+service-manager secret environment). Never ask for or display that password,
+client JSON, client secret, token, authorization code, or raw callback URL.
+The official v0.48.2 docs use a Desktop OAuth client for gog's ordinary local
+flow; this plugin's remote flow supplies its HTTPS Gateway callback, which
+must be registered exactly in a client type Google accepts for that URI
+(typically Web application). Explain this distinction rather than promising a
+Desktop client will accept a custom HTTPS callback.
+
 ## First use and later changes
 
 1. When the user first asks to set up or use Google Workspace and access is not yet configured or agreed, offer guided setup before starting Google authorization. Do not ask again in every conversation or redo an existing setup just because the account needs to reconnect. Run the same review when the user asks to change access later, e.g. “Set Chat to read-only.” A request to send or edit something is not consent to enable `write`.
