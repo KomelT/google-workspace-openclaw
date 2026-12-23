@@ -35,6 +35,7 @@
   },
   "timeoutMs": 30000,
   "maxOutputBytes": 500000,
+  "attachmentRoots": [],
   "keyringPassword": {
     "source": "env",
     "provider": "default",

@@ -12,6 +12,8 @@ export type Config = {
     serviceAccess?: ServiceAccess;
     timeoutMs?: number;
     maxOutputBytes?: number;
+    /** Absolute, administrator-configured directories from which Chat may attach files. */
+    attachmentRoots?: string[];
 };
 type AuthRequest = {
     readonly bin: string;
@@ -28,11 +30,12 @@ export declare function validate(c?: Config): {
     oauthClient: string;
     allowedAccounts: string[];
     serviceAccess: Readonly<ServiceAccess>;
-    oauthServices: readonly ("drive" | "gmail" | "calendar" | "chat" | "classroom" | "driveactivity" | "drivelabels" | "docs" | "slides" | "contacts" | "tasks" | "sheets" | "people" | "forms" | "sites" | "meet" | "appscript" | "analytics" | "searchconsole" | "youtube" | "photos" | "adsense" | "ads" | "photospicker" | "groups" | "keep" | "admin")[];
+    oauthServices: readonly ("gmail" | "calendar" | "chat" | "classroom" | "drive" | "driveactivity" | "drivelabels" | "docs" | "slides" | "contacts" | "tasks" | "sheets" | "people" | "forms" | "sites" | "meet" | "appscript" | "analytics" | "searchconsole" | "youtube" | "photos" | "adsense" | "ads" | "photospicker" | "groups" | "keep" | "admin")[];
     scopeArgv: readonly string[];
     publicOrigin: string | undefined;
     timeoutMs: number;
     maxOutputBytes: number;
+    attachmentRoots: string[];
     gogBinary?: string;
     gogHome?: string;
     keyringPassword?: string;
@@ -70,12 +73,18 @@ export declare const writeArgv: {
     contactsCreate: (given: string, account: string, family?: string, email?: string, phone?: string, org?: string, title?: string, note?: string) => string[];
     tasksAdd: (tasklist: string, title: string, account: string, notes?: string, due?: string, parent?: string) => string[];
     meetCreate: (account: string, access?: string) => string[];
-    chatSend: (space: string, text: string, account: string, thread?: string) => string[];
+    chatSend: (space: string, text: string | undefined, account: string, thread?: string, attachments?: string[]) => string[];
     slidesCreate: (title: string, account: string) => string[];
     slidesNewSlide: (presentation: string, account: string) => string[];
     formsCreate: (title: string, account: string, description?: string) => string[];
     formsUpdate: (formId: string, account: string, title?: string, description?: string, quiz?: string) => string[];
 };
+/**
+ * Resolve and validate local files immediately before passing them to gog.
+ * Both roots and candidates are canonicalized, so a symlink cannot escape an
+ * administrator-configured root.  The canonical file path is what gog receives.
+ */
+export declare function resolveAttachmentPaths(values: unknown, configuredRoots: readonly string[]): Promise<string[]>;
 export declare const readArgv: {
     authStatus: (account: string) => string[];
     gmailSearch: (query: string, account: string) => string[];

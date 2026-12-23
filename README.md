@@ -26,11 +26,18 @@ Every request for an authorization link must call `google_workspace_oauth_start`
 | Google Ads | Off only. Google Ads uses the write-capable `adwords` scope even for reads. |
 | Groups, Keep, Workspace Admin | Service-account-only entries. They require domain-wide delegation and remain off until the plugin supports that authentication flow. Enabling any of them fails validation. |
 
-| Tool modes available | Services and examples |
+| Service | Exposed tools (examples) |
 | --- | --- |
-| Read and write | Gmail (read, send, draft); Calendar (read, create, update events); Chat (read, send); Drive (search, create folders, copy); Docs (read, create, update); Sheets (read, update range); Contacts (search, create); Tasks (list, create); Meet (read, create); Forms (read form and questions, create, update); Slides (read metadata, create a presentation, append a blank slide); Classroom (get and create a provisioned course); Apps Script (read project metadata, create an empty project); Search Console (read sites and sitemaps, submit sitemap). |
-| Read tools only | People, Drive Activity, and Sites. Sites retains a legacy Drive-backed `write` OAuth setting; it does not register a Sites write tool. |
-| No plugin tools | Drive Labels, Analytics, YouTube, Photos, AdSense, and Photos Picker retain OAuth catalog entries but are not exposed as agent tools. Google Ads, Groups, Keep, and Workspace Admin remain unavailable. |
+| Google Chat | List or find spaces, list threads and messages, search an exact space, list reactions. Write mode: send text or approved local PDF/MP4 attachments, add/remove reactions, create spaces, find or create an exact recipient DM without sending. |
+| Gmail, Calendar | Search and get email, list labels, send and create drafts; list calendars, read exact events, create and update events. |
+| Drive, Docs, Sheets, Slides | Drive search, metadata, ACL listing, shared drives and revisions, create folders and copy; Docs metadata, text, create and update; Sheets data and formatting, update finite ranges; Slides metadata, exact slides and notes, create decks, append blank slides, update speaker notes. |
+| Contacts, People, Tasks, Meet | List and get contacts, create and update contacts; People profile and directory reads; list and get tasks and lists, create, complete and reopen tasks; Meet space, history and participants, create spaces. |
+| Forms, Classroom, Apps Script | Read form questions and responses, create and update forms; read Classroom courses and coursework, create provisioned courses; read Apps Script metadata, deployments and versions, create empty projects (no script execution). |
+| Search Console | Read properties and sitemaps, query metrics, inspect URLs; submit a sitemap in write mode. |
+| Read tools only | Drive Activity, Drive Labels, Sites, Analytics, YouTube, Photos (app-created media), AdSense and Photos Picker (existing sessions and selected metadata). Sites retains a legacy Drive-backed `write` OAuth setting, but no Sites write tool. |
+| Unavailable | Google Ads, Groups, Keep, Workspace Admin. No new domain-wide delegation or Google Ads write-capable scope. |
+
+For an exact local inventory by service and mode, run `npm run build` then `node scripts/tool-inventory.mjs --json`. The inventory does not make Google calls. The connector does not expose every `gog` command: raw API calls, bulk deletes, access sharing changes, script execution and unrestricted filesystem I/O are not included. Native Chat message edits, deletes and arbitrary cards are not provided by the installed `gog chat` commands. DM resolution is explicitly write-gated because it may create a DM; never call it as a read-only lookup.
 
 All registered read calls use `--readonly`, including when the same service is in `write` mode. Write tools are unavailable in `read` and `off`. Google Chat sends use user OAuth only. Existing `write` settings may expose new tools on upgrade; review the policy before installing a newer version.
 
@@ -78,6 +85,14 @@ This merges only the specified service keys. Leave `allowedAccounts`, OAuth clie
 Follow the CLI's reload guidance and verify the tools before claiming the change is active. For first-time connection or after changing the modes, start fresh Google authorization for the exact affected account before use. The user must approve at Google; check `google_workspace_auth_status` after they finish and report any remaining limitations. A downgrade restricts plugin tools but does not revoke existing Google grants or stored tokens; revocation is separate. `write` does not confirm individual sends or other mutations.
 
 ## Messaging safeguards
+
+Local Google Chat attachments are opt-in. Set `attachmentRoots` to one or more
+absolute administrator-controlled directories; omitted or empty roots disable
+attachments. The Chat send tool accepts up to five nonempty regular `.pdf` or
+`.mp4` files, each at most 200 MB. Files are canonicalized (including
+symlinks) and must remain inside a configured root; paths containing commas
+are rejected because gog's attachment list syntax is ambiguous. Attachments
+do not bypass the normal account, write-mode, preview, or confirmation gates.
 
 Treat requests for email, mail, a subject line, or “send from” an address as Gmail. Use Google Chat only when the request explicitly names Chat, a Chat space, a direct message, or an existing Chat conversation. Always use the exact allowed and authenticated account. Resolve Gmail recipients or Chat spaces exactly and never guess from a person's name.
 

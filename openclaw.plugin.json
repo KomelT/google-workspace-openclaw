@@ -2,7 +2,7 @@
   "id": "google-workspace",
   "name": "Google Workspace",
   "description": "Account-scoped Google Workspace reads and explicitly opt-in, least-privilege writes through gog; external sends retain preview and confirmation safeguards.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "activation": {
     "onStartup": true
   },
@@ -139,7 +139,7 @@
           "drivelabels": {
             "type": "string",
             "title": "Drive Labels",
-            "description": "Authorizes read-only Drive Labels access. No plugin tool is registered.",
+            "description": "Read lists or gets Drive label metadata; no changes.",
             "enum": [
               "off",
               "read"
@@ -214,7 +214,7 @@
           "forms": {
             "type": "string",
             "title": "Google Forms",
-            "description": "Read gets a form and its questions; write also enables form creation and settings updates. No tool reads submissions.",
+            "description": "Read gets forms, questions and responses; write also enables form creation and settings updates.",
             "enum": [
               "off",
               "read",
@@ -258,7 +258,7 @@
           "analytics": {
             "type": "string",
             "title": "Google Analytics",
-            "description": "Authorizes read-only Google Analytics access. No plugin tool is registered.",
+            "description": "Read lists Google Analytics accounts and runs bounded GA4 reports.",
             "enum": [
               "off",
               "read"
@@ -279,7 +279,7 @@
           "youtube": {
             "type": "string",
             "title": "YouTube",
-            "description": "Authorizes read-only YouTube access. No plugin tool is registered.",
+            "description": "Read searches and lists YouTube video and channel metadata.",
             "enum": [
               "off",
               "read"
@@ -289,7 +289,7 @@
           "photos": {
             "type": "string",
             "title": "Google Photos",
-            "description": "Authorizes reading app-created media only. No plugin tool is registered.",
+            "description": "Read lists or gets app-created media metadata only.",
             "enum": [
               "off",
               "read"
@@ -299,7 +299,7 @@
           "adsense": {
             "type": "string",
             "title": "Google AdSense",
-            "description": "Authorizes read-only Google AdSense access. No plugin tool is registered.",
+            "description": "Read lists or gets AdSense accounts and sites.",
             "enum": [
               "off",
               "read"
@@ -319,7 +319,7 @@
           "photospicker": {
             "type": "string",
             "title": "Google Photos Picker",
-            "description": "Authorizes reading user-selected media only. No plugin tool is registered.",
+            "description": "Read gets existing picker sessions and lists user-selected media metadata.",
             "enum": [
               "off",
               "read"
@@ -369,6 +369,16 @@
         "minimum": 1024,
         "maximum": 2000000,
         "default": 500000
+      },
+      "attachmentRoots": {
+        "type": "array",
+        "maxItems": 16,
+        "description": "Optional absolute directories allowed for Chat PDF/MP4 attachments. Empty or omitted disables local attachments.",
+        "items": {
+          "type": "string",
+          "pattern": "^/[^,\\u0000]*$"
+        },
+        "default": []
       },
       "keyringPassword": {
         "description": "Passphrase for the encrypted gog file keyring. Author as an OpenClaw SecretRef. OpenClaw prepares a string for the plugin at runtime.",
@@ -466,7 +476,64 @@
       "google_workspace_searchconsole_sites_list",
       "google_workspace_searchconsole_sitemaps_list",
       "google_workspace_searchconsole_sitemap_submit",
-      "google_workspace_sites_get"
+      "google_workspace_sites_get",
+      "google_workspace_chat_find_space",
+      "google_workspace_chat_list_threads",
+      "google_workspace_chat_search_messages",
+      "google_workspace_chat_list_reactions",
+      "google_workspace_chat_create_space",
+      "google_workspace_chat_find_or_create_dm",
+      "google_workspace_chat_add_reaction",
+      "google_workspace_chat_remove_reaction",
+      "google_workspace_gmail_message_get",
+      "google_workspace_gmail_labels_list",
+      "google_workspace_calendar_calendars_list",
+      "google_workspace_calendar_event_get",
+      "google_workspace_docs_text_get",
+      "google_workspace_sheets_format_get",
+      "google_workspace_slides_list_slides",
+      "google_workspace_slides_read_slide",
+      "google_workspace_contacts_list",
+      "google_workspace_contacts_get",
+      "google_workspace_tasks_lists_list",
+      "google_workspace_tasks_get",
+      "google_workspace_forms_responses_list",
+      "google_workspace_forms_response_get",
+      "google_workspace_people_me_get",
+      "google_workspace_people_get",
+      "google_workspace_meet_participants_list",
+      "google_workspace_meet_history_list",
+      "google_workspace_tasks_complete",
+      "google_workspace_tasks_reopen",
+      "google_workspace_slides_update_notes",
+      "google_workspace_contacts_update",
+      "google_workspace_drive_files_list",
+      "google_workspace_drive_file_get",
+      "google_workspace_drive_permissions_list",
+      "google_workspace_drive_shared_drives_list",
+      "google_workspace_drive_revisions_list",
+      "google_workspace_classroom_courses_list",
+      "google_workspace_classroom_coursework_list",
+      "google_workspace_appscript_deployments_list",
+      "google_workspace_appscript_versions_list",
+      "google_workspace_sites_list",
+      "google_workspace_sites_search",
+      "google_workspace_searchconsole_url_inspect",
+      "google_workspace_searchconsole_query",
+      "google_workspace_analytics_accounts_list",
+      "google_workspace_analytics_report",
+      "google_workspace_youtube_search",
+      "google_workspace_youtube_videos_list",
+      "google_workspace_youtube_channels_list",
+      "google_workspace_drive_labels_list",
+      "google_workspace_drive_label_get",
+      "google_workspace_photos_list",
+      "google_workspace_photos_get",
+      "google_workspace_adsense_accounts_list",
+      "google_workspace_adsense_account_get",
+      "google_workspace_adsense_sites_list",
+      "google_workspace_photos_picker_session_get",
+      "google_workspace_photos_picker_media_list"
     ]
   }
 }

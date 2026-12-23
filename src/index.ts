@@ -1,3 +1,6 @@
+import { registerChatExtraTools } from './chat-extra-tools.js';
+import { registerCoreExtraTools } from './core-extra-tools.js';
+import { registerSpecialistExtraTools } from './specialist-extra-tools.js';
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -24,10 +27,12 @@ export type Config = {
   serviceAccess?: ServiceAccess;
   timeoutMs?: number;
   maxOutputBytes?: number;
+  /** Absolute, administrator-configured directories from which Chat may attach files. */
+  attachmentRoots?: string[];
 };
 const CONFIG_KEYS = new Set<keyof Config>([
   'gogBinary', 'gogHome', 'oauthClient', 'keyringPassword', 'publicOrigin',
-  'allowedAccounts', 'serviceAccess', 'timeoutMs', 'maxOutputBytes',
+  'allowedAccounts', 'serviceAccess', 'timeoutMs', 'maxOutputBytes', 'attachmentRoots',
 ]);
 type AuthRequest = {
   readonly bin: string;
@@ -56,6 +61,12 @@ export function validate(c: Config = {}) {
   }
   if (!Array.isArray(c.allowedAccounts) || !c.allowedAccounts.length || c.allowedAccounts.some(a => typeof a !== 'string' || !EMAIL.test(a))) throw new Error('allowedAccounts must be nonempty email list');
   const oauth = validateServiceAccess(c.serviceAccess);
+  if (c.attachmentRoots !== undefined && (!Array.isArray(c.attachmentRoots) ||
+      c.attachmentRoots.length > 16 ||
+      c.attachmentRoots.some(root => typeof root !== 'string' || !root || !path.isAbsolute(root) ||
+        root.includes('\0') || root.includes(',')))) {
+    throw new Error('attachmentRoots must contain at most 16 absolute paths without commas');
+  }
   return {
     ...c,
     oauthClient: c.oauthClient?.trim() ?? 'default',
@@ -66,6 +77,7 @@ export function validate(c: Config = {}) {
     publicOrigin,
     timeoutMs: Math.max(1000, Math.min(120000, c.timeoutMs ?? 30000)),
     maxOutputBytes: Math.max(1024, Math.min(2000000, c.maxOutputBytes ?? 500000)),
+    attachmentRoots: [...(c.attachmentRoots ?? [])],
   };
 }
 export class StateStore {
@@ -177,12 +189,64 @@ export const writeArgv = {
   contactsCreate: (given:string,account:string,family?:string,email?:string,phone?:string,org?:string,title?:string,note?:string) => ['contacts','create',cliOption('--given',given),...(family?[cliOption('--family',family)]:[]),...(email?[cliOption('--email',email)]:[]),...(phone?[cliOption('--phone',phone)]:[]),...(org?[cliOption('--org',org)]:[]),...(title?[cliOption('--title',title)]:[]),...(note?[cliOption('--note',note)]:[]),cliOption('--account',account),'--json','--no-input'],
   tasksAdd: (tasklist:string,title:string,account:string,notes?:string,due?:string,parent?:string) => ['tasks','add',tasklist,cliOption('--title',title),...(notes?[cliOption('--notes',notes)]:[]),...(due?[cliOption('--due',due)]:[]),...(parent?[cliOption('--parent',parent)]:[]),cliOption('--account',account),'--json','--no-input'],
   meetCreate: (account:string,access?:string) => ['meet','create',...(access?[cliOption('--access',access)]:[]),cliOption('--account',account),'--json','--no-input'],
-  chatSend: (space:string,text:string,account:string,thread?:string) => ['chat','messages','send',space,cliOption('--text',text),...(thread?[cliOption('--thread',thread)]:[]),cliOption('--account',account),'--json','--no-input'],
+  chatSend: (space:string,text:string|undefined,account:string,thread?:string,attachments:string[] = []) => ['chat','messages','send',space,...(text===undefined?[]:[cliOption('--text',text)]),...attachments.flatMap(file=>[cliOption('--attach',file)]),...(thread?[cliOption('--thread',thread)]:[]),cliOption('--account',account),'--json','--no-input'],
   slidesCreate: (title:string,account:string) => ['slides','create',title,cliOption('--account',account),'--json','--no-input'],
   slidesNewSlide: (presentation:string,account:string) => ['slides','new-slide',presentation,cliOption('--account',account),'--json','--no-input'],
   formsCreate: (title:string,account:string,description?:string) => ['forms','create',cliOption('--title',title),...(description?[cliOption('--description',description)]:[]),cliOption('--account',account),'--json','--no-input'],
   formsUpdate: (formId:string,account:string,title?:string,description?:string,quiz?:string) => ['forms','update',formId,...(title?[cliOption('--title',title)]:[]),...(description?[cliOption('--description',description)]:[]),...(quiz?[cliOption('--quiz',quiz)]:[]),cliOption('--account',account),'--json','--no-input'],
 };
+
+const MAX_CHAT_ATTACHMENT_BYTES = 200 * 1024 * 1024;
+const MAX_CHAT_ATTACHMENTS = 5;
+
+/**
+ * Resolve and validate local files immediately before passing them to gog.
+ * Both roots and candidates are canonicalized, so a symlink cannot escape an
+ * administrator-configured root.  The canonical file path is what gog receives.
+ */
+export async function resolveAttachmentPaths(
+  values: unknown,
+  configuredRoots: readonly string[],
+): Promise<string[]> {
+  if (!Array.isArray(values) || values.length < 1 || values.length > MAX_CHAT_ATTACHMENTS) {
+    throw new Error(`attachments must contain 1-${MAX_CHAT_ATTACHMENTS} files`);
+  }
+  if (!configuredRoots.length) throw new Error('local Chat attachments are disabled: attachmentRoots is not configured');
+  const roots: string[] = [];
+  for (const root of configuredRoots) {
+    if (typeof root !== 'string' || !path.isAbsolute(root) || root.includes(',') || root.includes('\0')) {
+      throw new Error('attachmentRoots must contain absolute paths without commas');
+    }
+    let canonical: string;
+    try { canonical = await fs.realpath(root); } catch { throw new Error('configured attachment root is unavailable'); }
+    let stat;
+    try { stat = await fs.stat(canonical); } catch { throw new Error('configured attachment root is unavailable'); }
+    if (!stat.isDirectory()) throw new Error('configured attachment root must be a directory');
+    roots.push(canonical);
+  }
+  const result: string[] = [];
+  for (const value of values) {
+    if (typeof value !== 'string' || !value.trim() || value.includes('\0') || value.includes(',') ||
+        !path.isAbsolute(value) || value.startsWith('-')) {
+      throw new Error('each attachment must be an absolute path without commas');
+    }
+    let file: string;
+    try { file = await fs.realpath(value); } catch { throw new Error('attachment file is unavailable'); }
+    if (file.includes(',')) throw new Error('canonical attachment paths must not contain commas');
+    if (!roots.some(root => {
+      const relative = path.relative(root, file);
+      return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+    })) throw new Error('attachment is outside configured attachmentRoots');
+    let stat;
+    try { stat = await fs.stat(file); } catch { throw new Error('attachment file is unavailable'); }
+    if (!stat.isFile() || stat.size <= 0) throw new Error('attachment must be a nonempty regular file');
+    if (stat.size > MAX_CHAT_ATTACHMENT_BYTES) throw new Error('attachment exceeds the 200 MB limit');
+    const extension = path.extname(file).toLowerCase();
+    if (extension !== '.pdf' && extension !== '.mp4') throw new Error('attachments must be PDF or MP4 files');
+    result.push(file);
+  }
+  return result;
+}
 export const readArgv = {
   authStatus: (account:string) => ['auth','status','--account',account,'--readonly','--json','--no-input'],
   gmailSearch: (query:string,account:string) => ['gmail','search',query,'--account',account,'--max','50','--wrap-untrusted','--readonly','--json','--no-input'],
@@ -402,8 +466,19 @@ const entry = definePluginEntry({
     if (enabled('chat')) tool('google_workspace_chat_list_spaces',schema({account:{type:'string'}},['account']),p=>call(readArgv.chatSpaces(account(p.account))), 'Read Google Chat spaces for the exact allowed account. Use Chat only for an explicit Chat request; this tool does not send messages.');
     if (enabled('chat')) tool('google_workspace_chat_list_messages',schema({account:{type:'string'},space:{type:'string',minLength:1}},['account','space']),p=>call(readArgv.chatMessages(chatSpace(p.space),account(p.account))), 'Read messages from an exact Google Chat space without guessing the space or recipient; this tool does not send messages.');
     if (enabled('chat')) tool('google_workspace_chat_list_thread_messages',schema({account:{type:'string'},space:{type:'string',minLength:1},thread:{type:'string',minLength:1}},['account','space','thread']),p=>call(readArgv.chatThread(chatSpace(p.space),chatThread(p.thread,p.space),account(p.account))), 'Read an exact Google Chat thread without guessing the space, thread, or recipient; this tool does not send messages.');
-    if (cfg.serviceAccess.chat === 'write') tool('google_workspace_chat_send_message',schema({account:{type:'string'},space:{type:'string',minLength:1},text:{type:'string',minLength:1,maxLength:10000},thread:{type:'string',minLength:1}},['account','space','text']),p=>call(writeArgv.chatSend(chatSpace(p.space),bounded(p.text,'text'),account(p.account),p.thread===undefined?undefined:chatThread(p.thread,p.space))),'Google Chat uses user OAuth for the exact allowed account only. Before invocation, show account/from, exact space, thread if any, and full message text; obtain explicit confirmation for that exact preview, then treat the provider receipt as the result. A tool boolean never authenticates consent.');
+    if (cfg.serviceAccess.chat === 'write') tool('google_workspace_chat_send_message',schema({account:{type:'string'},space:{type:'string',minLength:1},text:{type:'string',minLength:1,maxLength:10000},attachments:{type:'array',minItems:1,maxItems:5,items:{type:'string',minLength:1}},thread:{type:'string',minLength:1}},['account','space']),async p=>{
+      const sender = account(p.account);
+      const space = chatSpace(p.space);
+      const thread = p.thread === undefined ? undefined : chatThread(p.thread, space);
+      const text = p.text === undefined ? undefined : bounded(p.text, 'text');
+      const attachments = p.attachments === undefined ? [] : await resolveAttachmentPaths(p.attachments, cfg.attachmentRoots);
+      if (text === undefined && !attachments.length) throw new Error('provide text or attachments');
+      return call(writeArgv.chatSend(space, text, sender, thread, attachments));
+    },'Google Chat uses user OAuth for the exact allowed account only. Optional local PDF/MP4 attachments are allowed only from configured attachmentRoots. Before invocation, show account/from, exact space, thread if any, full message text, and attachment paths; obtain explicit confirmation for that exact preview, then treat the provider receipt as the result. A tool boolean never authenticates consent.');
     registerExtendedServiceTools(cfg.serviceAccess, account, call, tool);
+    registerChatExtraTools(cfg.serviceAccess, account, call, tool);
+    registerCoreExtraTools(cfg.serviceAccess, account, call, tool);
+    registerSpecialistExtraTools(cfg.serviceAccess, account, call, tool);
   },
 });
 export default entry;

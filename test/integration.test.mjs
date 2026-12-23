@@ -4,6 +4,9 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,chmod,readFile,rm} from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
 import entry,{CALLBACK_PATH,StateStore,clearGogManualOauthStates,validate} from '../dist/index.js';
+import { registerChatExtraTools } from '../dist/chat-extra-tools.js';
+import { registerCoreExtraTools } from '../dist/core-extra-tools.js';
+import { registerSpecialistExtraTools } from '../dist/specialist-extra-tools.js';
 const HERE=path.dirname(fileURLToPath(import.meta.url));
 const ROOT=path.resolve(HERE,'..');
 const A='owner@example.com';
@@ -52,6 +55,7 @@ else fs.writeSync(1,JSON.stringify({ok:true,args:a}));
     else api.pluginConfig.publicOrigin = options.publicOrigin;
   }
   if (oauthClient !== undefined) api.pluginConfig.oauthClient = oauthClient;
+  if (options.allowAttachments) api.pluginConfig.attachmentRoots = [d];
   if (!options.useEnvHome) api.pluginConfig.gogHome = d;
   const previous = process.env.GOG_HOME;
   try {
@@ -75,9 +79,16 @@ const additionalPairs = {
   sites: { read: ['sites_get'], write: [] },
 };
 const qualified = shortNames => shortNames.map(name => `google_workspace_${name}`);
+const extraRegistrars = [registerChatExtraTools, registerCoreExtraTools, registerSpecialistExtraTools];
+const extraTools = access => {
+  const names = [];
+  for (const register of extraRegistrars) register(access, () => { throw new Error('registration must not read an account'); },
+    async () => { throw new Error('registration must not run a command'); }, name => names.push(name));
+  return names;
+};
 names.push(...qualified(Object.values(additionalPairs).flatMap(pair => pair.read)));
 test('entry loads',()=>{assert.equal(entry.id,'google-workspace');assert.equal(typeof entry.register,'function')});
-test('all supported tools register when their services are enabled',async()=>assert.deepEqual((await fx()).ts.map(x=>x.name).sort(),[...names].sort()));
+test('all supported tools register when their services are enabled',async()=>assert.deepEqual((await fx()).ts.map(x=>x.name).sort(),[...names, ...extraTools(allRead)].sort()));
 test('manifest plugin ID matches the entry',async()=>{const m=JSON.parse(await readFile(path.join(ROOT,'openclaw.plugin.json')));assert.equal(m.id,entry.id)});
 test('route exact auth match',async()=>{const f=await fx();assert.deepEqual([f.r.path,f.r.auth,f.r.match],[CALLBACK_PATH,'plugin','exact'])});
 test('network provenance',async()=>assert.ok((await fx()).ts.every(x=>x.resultContentSource==='network')));
@@ -119,6 +130,19 @@ test('auth status argv/result',async()=>{const f=await fx(),x=await f.ts[1].exec
 test('gmail argv/result',async()=>{const f=await fx(),x=await f.ts[2].execute('x',{account:A,query:'q'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['--client','client-name','gmail','search','q','--account',A,'--max','50','--wrap-untrusted','--readonly','--json','--no-input'])});
 test('gmail send argv/result',async()=>{const f=await fx(),x=await f.ts[3].execute('x',{account:A,to:'to@example.com',subject:'Subject',body:'Body',cc:'cc@example.com',bcc:'bcc@example.com'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['--client','client-name','gmail','send','--to=to@example.com','--subject=Subject','--body=Body','--cc=cc@example.com','--bcc=bcc@example.com',`--account=${A}`,'--json','--no-input'])});
 test('gmail draft argv/result and no send',async()=>{const f=await fx(),x=await f.ts[4].execute('x',{account:A,to:'to@example.com',subject:'Subject',body:'Body',cc:'cc@example.com',bcc:'bcc@example.com'});assert.match(x.content[0].text,/ok/);const argv=(await av(f))[0];assert.deepEqual(argv,['--client','client-name','gmail','drafts','create','--to=to@example.com','--subject=Subject','--body=Body','--cc=cc@example.com','--bcc=bcc@example.com',`--account=${A}`,'--json','--no-input']);assert.equal(argv.includes('send'),false)});
+test('Chat attachment-only sends require configured roots and pass the exact file to gog', async () => {
+  const denied = await fx({ chat: 'write' });
+  const send = f => f.ts.find(tool => tool.name === 'google_workspace_chat_send_message');
+  const params = { account: A, space: 'spaces/demo' };
+  await assert.rejects(send(denied).execute('x', { ...params, attachments: [path.join(denied.d, 'sample.mp4')] }), /disabled/);
+  assert.deepEqual(await av(denied), []);
+  const allowed = await fx({ chat: 'write' }, { allowAttachments: true });
+  const file = path.join(allowed.d, 'sample.pdf');
+  await writeFile(file, '%PDF-1.7\n');
+  await send(allowed).execute('x', { ...params, attachments: [file] });
+  assert.deepEqual(await av(allowed), [[ '--client', 'client-name', 'chat', 'messages', 'send', params.space,
+    `--attach=${file}`, `--account=${A}`, '--json', '--no-input' ]]);
+});
 test('calendar argv/result',async()=>{const f=await fx(),x=await f.ts[5].execute('x',{account:A,calendarId:'primary',from:'a',to:'b'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['--client','client-name','calendar','events','primary','--from','a','--to','b','--max','100','--wrap-untrusted','--account',A,'--readonly','--json','--no-input'])});
 test('drive argv/result',async()=>{const f=await fx(),x=await f.ts[6].execute('x',{account:A,query:'q'});assert.match(x.content[0].text,/ok/);assert.deepEqual((await av(f))[0],['--client','client-name','drive','search','q','--account',A,'--max','50','--wrap-untrusted','--readonly','--json','--no-input'])});
 test('wrong method true no consume',async()=>{const f=await fx();await f.ts[0].execute('x',{account:A});assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32),'POST')).ret,true);assert.equal((await rq(f.r,CALLBACK_PATH+'?state='+'S'.repeat(32)+'&code=c')).status,200)});
@@ -272,13 +296,13 @@ test('a pre-upgrade pending request must start again', async () => {
 
 test('tool registration respects off, read and write', async () => {
   const registered = async access => (await fx(access)).ts.map(tool => tool.name);
-  assert.deepEqual(await registered({ gmail: 'off', calendar: 'off', youtube: 'read' }), oauthTools);
-  assert.deepEqual(await registered({ gmail: 'read' }), [...oauthTools, 'google_workspace_gmail_search']);
+  assert.deepEqual(await registered({ gmail: 'off', calendar: 'off', youtube: 'read' }), [...oauthTools, ...extraTools({ youtube: 'read' })]);
+  assert.deepEqual(await registered({ gmail: 'read' }), [...oauthTools, 'google_workspace_gmail_search', ...extraTools({ gmail: 'read' })]);
   assert.deepEqual(await registered({ gmail: 'write' }),
-    [...oauthTools, 'google_workspace_gmail_search', 'google_workspace_gmail_send', 'google_workspace_gmail_draft_create']);
+    [...oauthTools, 'google_workspace_gmail_search', 'google_workspace_gmail_send', 'google_workspace_gmail_draft_create', ...extraTools({ gmail: 'write' })]);
   assert.deepEqual(await registered({ chat: 'read', driveactivity: 'read' }),
     [...oauthTools, 'google_workspace_drive_activity_query', 'google_workspace_chat_list_spaces',
-      'google_workspace_chat_list_messages', 'google_workspace_chat_list_thread_messages']);
+      'google_workspace_chat_list_messages', 'google_workspace_chat_list_thread_messages', ...extraTools({ chat: 'read', driveactivity: 'read' })]);
   const allWrites = Object.fromEntries([...writable].map(service => [service, 'write']));
   const manifest = JSON.parse(await readFile(path.join(ROOT, 'openclaw.plugin.json')));
   assert.deepEqual((await registered({ ...allRead, ...allWrites })).sort(), [...manifest.contracts.tools].sort());
@@ -290,10 +314,11 @@ test('tool registration respects off, read and write', async () => {
   };
   const gmailWrites = qualified(writeByService.gmail);
   const nonGmailWrites = qualified(Object.entries(writeByService).filter(([service]) => service !== 'gmail').flatMap(([, tools]) => tools));
-  assert.deepEqual((await registered({ ...allRead, ...allWrites, gmail: 'read' })).sort(), [...names.filter(name => !gmailWrites.includes(name)), ...nonGmailWrites].sort());
+  assert.deepEqual((await registered({ ...allRead, ...allWrites, gmail: 'read' })).sort(), [...names.filter(name => !gmailWrites.includes(name)), ...nonGmailWrites, ...extraTools({ ...allRead, ...allWrites, gmail: 'read' })].sort());
   for (const service of writable) {
     const readTools = await registered({ [service]: 'read' });
-    assert.deepEqual((await registered({ [service]: 'write' })).sort(), [...readTools, ...qualified(writeByService[service] ?? [])].sort(), service);
+    const extraWrites = extraTools({ [service]: 'write' }).filter(name => !readTools.includes(name));
+    assert.deepEqual((await registered({ [service]: 'write' })).sort(), [...readTools, ...qualified(writeByService[service] ?? []), ...extraWrites].sort(), service);
   }
 });
 

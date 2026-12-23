@@ -1,4 +1,4 @@
-import test from 'node:test'; import assert from 'node:assert/strict'; import {validate,StateStore,readArgv,writeArgv,run} from '../dist/index.js'; import {mkdtemp,writeFile,rm} from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path';
+import test from 'node:test'; import assert from 'node:assert/strict'; import {validate,StateStore,readArgv,writeArgv,run,resolveAttachmentPaths} from '../dist/index.js'; import {mkdtemp,writeFile,rm,truncate,symlink} from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path';
 test('origin has no deployment default and requires HTTPS when set',()=>{const cfg={keyringPassword:'test-pass',allowedAccounts:['a@example.com'],serviceAccess:{gmail:'read'}};assert.equal(validate(cfg).publicOrigin,undefined);assert.throws(()=>validate({...cfg,publicOrigin:'http://gateway.example'}),/HTTPS origin/);assert.throws(()=>validate({...cfg,publicOrigin:'https://gateway.example/?'}),/HTTPS origin/)});
 test('allowlists reject unknown account',()=>assert.throws(()=>validate({allowedAccounts:['bad'],serviceAccess:{gmail:'read'}})));
 test('allowlists reject unknown service',()=>assert.throws(()=>validate({keyringPassword:'test-pass',allowedAccounts:['a@example.com'],serviceAccess:{admin:'read'}})));
@@ -15,6 +15,34 @@ test('write argv builders stay explicit and bounded',()=>{
   assert.deepEqual(writeArgv.calendarCreate('primary','Demo','2026-01-01T10:00:00Z','2026-01-01T11:00:00Z','a@example.com'),['calendar','create','primary','--summary=Demo','--from=2026-01-01T10:00:00Z','--to=2026-01-01T11:00:00Z','--account=a@example.com','--json','--no-input']);
   assert.deepEqual(writeArgv.chatSend('spaces/1','Hello','a@example.com'),['chat','messages','send','spaces/1','--text=Hello','--account=a@example.com','--json','--no-input']);
   assert.equal(writeArgv.chatSend('spaces/1','Hello','a@example.com').includes('--force'),false);
+});
+test('Chat attachments use repeatable attach flags and permit text omission',()=>{
+  assert.deepEqual(writeArgv.chatSend('spaces/1',undefined,'a@example.com',undefined,['/safe/a.pdf','/safe/b.mp4']),[
+    'chat','messages','send','spaces/1','--attach=/safe/a.pdf','--attach=/safe/b.mp4','--account=a@example.com','--json','--no-input'
+  ]);
+});
+test('Chat attachment validation accepts regular files inside roots and rejects escapes/types/size',async()=>{
+  const root=await mkdtemp(path.join(os.tmpdir(),'gw-attach-'));
+  const outside=await mkdtemp(path.join(os.tmpdir(),'gw-outside-'));
+  const pdf=path.join(root,'ok.pdf'); await writeFile(pdf,'pdf');
+  assert.deepEqual(await resolveAttachmentPaths([pdf],[root]),[await import('node:fs/promises').then(fs=>fs.realpath(pdf))]);
+  const empty=path.join(root,'empty.mp4'); await writeFile(empty,'');
+  await assert.rejects(resolveAttachmentPaths([empty],[root]),/nonempty regular/);
+  const txt=path.join(root,'bad.txt'); await writeFile(txt,'x');
+  await assert.rejects(resolveAttachmentPaths([txt],[root]),/PDF or MP4/);
+  const outsideFile=path.join(outside,'escape.mp4'); await writeFile(outsideFile,'x');
+  const link=path.join(root,'escape.mp4'); await symlink(outsideFile,link);
+  await assert.rejects(resolveAttachmentPaths([link],[root]),/outside/);
+  await assert.rejects(resolveAttachmentPaths([root], [root]),/outside/);
+  const comma=path.join(root,'comma,file.pdf'); await writeFile(comma,'x');
+  await assert.rejects(resolveAttachmentPaths([comma],[root]),/commas/);
+  const commaTarget=path.join(root,'comma,name.pdf'); await writeFile(commaTarget,'pdf');
+  const alias=path.join(root,'alias.pdf'); await symlink(commaTarget,alias);
+  await assert.rejects(resolveAttachmentPaths([alias],[root]),/canonical attachment paths must not contain commas/);
+  const huge=path.join(root,'huge.mp4'); await writeFile(huge,'x'); await truncate(huge,200*1024*1024+1);
+  await assert.rejects(resolveAttachmentPaths([huge],[root]),/200 MB/);
+  await assert.rejects(resolveAttachmentPaths([pdf],[]),/disabled/);
+  await rm(root,{recursive:true,force:true}); await rm(outside,{recursive:true,force:true});
 });
 test('calendar argv bounded wrapped',()=>assert.ok(readArgv.calendarEvents('primary','a','b','a@example.com').includes('--max')));
 test('drive argv bounded wrapped',()=>assert.ok(readArgv.driveSearch('q','a@example.com').includes('--wrap-untrusted')));
