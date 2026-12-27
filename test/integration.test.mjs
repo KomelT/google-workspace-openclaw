@@ -163,7 +163,7 @@ test('tool descriptions present',async()=>assert.ok((await fx()).ts.every(x=>x.d
 test('manifest ships the agent skill for setup and later access changes', async () => {
   const manifest = JSON.parse(await readFile(path.join(ROOT, 'openclaw.plugin.json')));
   assert.deepEqual(manifest.skills, ['./skills']);
-  const skill = await readFile(path.join(ROOT, manifest.skills[0], 'google-workspace-gog', 'SKILL.md'), 'utf8');
+  const skill = await readFile(path.join(ROOT, manifest.skills[0], 'google-workspace', 'SKILL.md'), 'utf8');
   assert.match(skill, /First use and later changes/);
   assert.match(skill, /plugins\.entries\.google-workspace\.config\.serviceAccess/);
   assert.match(skill, /explicit confirmation/);

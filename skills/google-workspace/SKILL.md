@@ -1,5 +1,5 @@
 ---
-name: google-workspace-gog
+name: google-workspace
 description: Set up Google Workspace, change which services can read or write, and safely use account-scoped Google Workspace tools.
 ---
 

@@ -248,7 +248,7 @@ Review each old list entry and keep only the services you need. Select `write` e
 
 Run `npm run build`, `npm test`, `openclaw plugins validate --root . --json`, `npm pack --dry-run`, and `git diff --check`. The plugin uses `definePluginEntry` to register the HTTP callback. Use `scripts/live-smoke.sh` for version and status checks only.
 
-The manifest delivers the [Google Workspace agent skill](skills/google-workspace-gog/SKILL.md) with setup, access-change, and messaging guidance. The skill does not grant administrative permissions or change the configuration at install time.
+The manifest delivers the [Google Workspace agent skill](skills/google-workspace/SKILL.md) with setup, access-change, and messaging guidance. The skill does not grant administrative permissions or change the configuration at install time.
 
 ### Publish to ClawHub
 
