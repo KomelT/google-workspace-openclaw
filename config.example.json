@@ -38,6 +38,7 @@
   "timeoutMs": 30000,
   "maxOutputBytes": 500000,
   "attachmentRoots": [],
+  "downloadRoot": "/var/lib/openclaw/google-workspace-downloads",
   "keyringPassword": {
     "source": "env",
     "provider": "default",

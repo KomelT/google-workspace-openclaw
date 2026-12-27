@@ -184,6 +184,28 @@ symlinks) and must remain inside a configured root; paths containing commas
 are rejected because gog's attachment list syntax is ambiguous. Attachments
 do not bypass the normal account, write-mode, preview, or confirmation gates.
 
+## Local Drive downloads
+
+Drive downloads are disabled unless `downloadRoot` is set to an absolute
+administrator-controlled directory. When enabled with Drive `read` or `write`,
+`google_workspace_drive_download` accepts only an exact file/folder ID and the
+configured account; callers cannot choose an output path. It uses `gog drive
+get/search/download` with `--readonly`, returns a local path and summary, and
+does not send to Chat or change sharing. Folders preserve their hierarchy.
+Shortcuts fail rather than being followed, and existing paths are never
+overwritten. Each folder listing is scoped to its exact parent within My Drive
+or within one shared drive; no cross-drive search is used. gog v0.48.2 exposes
+`files`, `count`, `nextPageToken`, and `has_more`, but not Drive's
+`incompleteSearch`. Broken pagination is rejected, including inconsistent or
+repeated tokens and requests exceeding 100 pages.
+Limits are 10,000 items, depth 32, and 200 MiB total (also 200 MiB per file).
+Each transfer is run through Linux util-linux `prlimit` with the remaining
+aggregate byte budget, and outputs are checked before completion. Downloads
+require an absolute configured `gogBinary`; if `prlimit` is unavailable they
+fail closed. Each result remains in a private, atomically-created unique
+subdirectory under `downloadRoot`; failures remove staging, and no sharing or
+overwrite is performed.
+
 Treat requests for email, mail, a subject line, or “send from” an address as Gmail. Use Google Chat only when the request explicitly names Chat, a Chat space, a direct message, or an existing Chat conversation. Always use the exact allowed and authenticated account. Resolve Gmail recipients or Chat spaces exactly and never guess from a person's name.
 
 Before every Gmail send, show the complete preview: account/from, to, cc/bcc, subject, and full body. Obtain explicit confirmation for that exact preview immediately before calling `google_workspace_gmail_send`; any changed field requires confirmation again. Treat the returned provider receipt or message ID as the result, and do not report success for an unknown or unverified status. If an unintended message is sent, disclose it plainly. Never request, print, store, or expose OAuth tokens, client secrets, authorization codes, raw callback URLs, or keyring passwords.

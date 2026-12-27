@@ -8,7 +8,11 @@ const registered = new Set();
 function toolsFor(serviceAccess) {
   const names = [];
   entry.register({
-    pluginConfig: { allowedAccounts: ['inventory@example.invalid'], serviceAccess },
+    pluginConfig: {
+      allowedAccounts: ['inventory@example.invalid'],
+      serviceAccess,
+      downloadRoot: '/var/tmp/google-workspace-tool-inventory',
+    },
     registerTool: tool => names.push(tool.name),
     registerHttpRoute() {},
   });

@@ -11,6 +11,7 @@ import { jsonResult } from 'openclaw/plugin-sdk/core';
 import { getPreparedPluginSecretInput } from 'openclaw/plugin-sdk/secret-input-runtime';
 import { registerExtendedServiceTools } from './extended-service-tools.js';
 import { validateServiceAccess, type ServiceAccess } from './service-access.js';
+import { downloadDriveSelection } from './drive-selection.js';
 
 export const CALLBACK_PATH = '/plugins/google-workspace/oauth/callback';
 export const TTL_MS = 10 * 60_000;
@@ -29,10 +30,12 @@ export type Config = {
   maxOutputBytes?: number;
   /** Absolute, administrator-configured directories from which Chat may attach files. */
   attachmentRoots?: string[];
+  /** Absolute root for the opt-in Drive download tool. */
+  downloadRoot?: string;
 };
 const CONFIG_KEYS = new Set<keyof Config>([
   'gogBinary', 'gogHome', 'oauthClient', 'keyringPassword', 'publicOrigin',
-  'allowedAccounts', 'serviceAccess', 'timeoutMs', 'maxOutputBytes', 'attachmentRoots',
+  'allowedAccounts', 'serviceAccess', 'timeoutMs', 'maxOutputBytes', 'attachmentRoots', 'downloadRoot',
 ]);
 type AuthRequest = {
   readonly bin: string;
@@ -65,6 +68,10 @@ function validateSetupConfig(c: Config) {
         root.includes('\0') || root.includes(',')))) {
     throw new Error('attachmentRoots must contain at most 16 absolute paths without commas');
   }
+  if (c.downloadRoot !== undefined &&
+      (typeof c.downloadRoot !== 'string' || !c.downloadRoot || !path.isAbsolute(c.downloadRoot) || c.downloadRoot.includes('\0'))) {
+    throw new Error('downloadRoot must be an absolute path without NUL');
+  }
   return {
     ...c,
     oauthClient: c.oauthClient?.trim() ?? 'default',
@@ -72,6 +79,7 @@ function validateSetupConfig(c: Config) {
     timeoutMs: Math.max(1000, Math.min(120000, c.timeoutMs ?? 30000)),
     maxOutputBytes: Math.max(1024, Math.min(2000000, c.maxOutputBytes ?? 500000)),
     attachmentRoots: [...(c.attachmentRoots ?? [])],
+    ...(c.downloadRoot === undefined ? {} : { downloadRoot: c.downloadRoot }),
   };
 }
 export function validate(c: Config = {}) {
@@ -511,6 +519,25 @@ const entry = definePluginEntry({
     }
     if (enabled('drive')) {
       tool('google_workspace_drive_search',schema({account:{type:'string'},query:{type:'string',minLength:1}},['account','query']),p=>call(readArgv.driveSearch(String(p.query),account(p.account))));
+        tool('google_workspace_drive_download', schema({account:{type:'string'},fileId:{type:'string',minLength:1,maxLength:256}},['account','fileId']), async p => {
+          const sender = account(p.account);
+          if (!cfg.downloadRoot) throw new Error('Drive downloads are disabled: configure an absolute downloadRoot');
+          return downloadDriveSelection({
+            account: sender, allowedAccounts: cfg.allowedAccounts, fileId: p.fileId,
+            downloadRoot: cfg.downloadRoot!,
+            readMetadata: async (fileId, selected, signal) => parseResult(await runGog(
+              bin, ['drive','get','--fields=id,name,mimeType,size,driveId','--account='+selected,'--readonly','--json','--no-input','--',fileId], cfg.oauthClient, home, signal)),
+            listChildren: async (parentId, selected, pageToken, signal, driveId) => parseResult(await runGog(
+              bin, ['drive','search','--raw-query','--max=1000',...(driveId ? ['--all-drives','--drive='+driveId] : ['--no-all-drives']),'--account='+selected,'--readonly','--json','--no-input',...(pageToken ? ['--page='+pageToken] : []),'--',`trashed = false and '${parentId}' in parents`], cfg.oauthClient, home, signal)),
+            download: async (argv, signal, limitBytes) => {
+              if (!path.isAbsolute(bin)) throw new Error('Drive downloads require an absolute configured gogBinary for prlimit enforcement');
+              const prlimit = (await fs.access('/usr/bin/prlimit').then(() => '/usr/bin/prlimit', () => fs.access('/bin/prlimit').then(() => '/bin/prlimit', () => undefined)));
+              if (!prlimit) throw new Error('Drive downloads require Linux util-linux prlimit');
+              const limit = Math.max(1, Math.floor(limitBytes ?? 0));
+              return run(prlimit, [`--fsize=${limit}:${limit}`, '--', bin, '--client', cfg.oauthClient, ...argv], { ...cfg, gogHome: home }, signal);
+            },
+          });
+        }, 'Download the exact Drive file or folder ID into the administrator-configured local download root. Read-only, does not share or deliver to Chat; folders preserve hierarchy and shortcuts fail explicitly.');
       if (cfg.serviceAccess.drive === 'write') {
         tool('google_workspace_drive_folder_create',schema({account:{type:'string'},name:{type:'string',minLength:1,maxLength:10000},parentId:{type:'string',minLength:1}},['account','name']),p=>call(writeArgv.driveMkdir(positional(p.name,'name'),account(p.account),p.parentId===undefined?undefined:positional(p.parentId,'parentId'))),'Create a folder only in the exact allowed account; show the name and optional exact parent and obtain explicit confirmation.');
         tool('google_workspace_drive_copy',schema({account:{type:'string'},fileId:{type:'string',minLength:1},name:{type:'string',minLength:1,maxLength:10000},parentId:{type:'string',minLength:1}},['account','fileId','name']),p=>call(writeArgv.driveCopy(positional(p.fileId,'fileId'),positional(p.name,'name'),account(p.account),p.parentId===undefined?undefined:positional(p.parentId,'parentId'))),'Copy only the exact Drive file ID to the requested name and optional exact parent; show the full preview and obtain explicit confirmation.');

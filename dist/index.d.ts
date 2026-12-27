@@ -14,6 +14,8 @@ export type Config = {
     maxOutputBytes?: number;
     /** Absolute, administrator-configured directories from which Chat may attach files. */
     attachmentRoots?: string[];
+    /** Absolute root for the opt-in Drive download tool. */
+    downloadRoot?: string;
 };
 type AuthRequest = {
     readonly bin: string;
@@ -27,6 +29,7 @@ export type Pending = AuthRequest & {
     readonly created: number;
 };
 declare function validateSetupConfig(c: Config): {
+    downloadRoot?: string;
     oauthClient: string;
     publicOrigin: string | undefined;
     timeoutMs: number;
@@ -43,6 +46,7 @@ export declare function validate(c?: Config): {
     serviceAccess: Readonly<ServiceAccess>;
     oauthServices: readonly ("gmail" | "calendar" | "chat" | "classroom" | "drive" | "driveactivity" | "drivelabels" | "docs" | "slides" | "contacts" | "tasks" | "sheets" | "people" | "forms" | "sites" | "meet" | "appscript" | "analytics" | "searchconsole" | "youtube" | "photos" | "adsense" | "ads" | "photospicker" | "groups" | "keep" | "admin")[];
     scopeArgv: readonly string[];
+    downloadRoot?: string;
     oauthClient: string;
     publicOrigin: string | undefined;
     timeoutMs: number;

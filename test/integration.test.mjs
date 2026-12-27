@@ -50,7 +50,7 @@ else if(fs.existsSync(path.join(process.env.GOG_HOME,'FAIL'))) {
 else fs.writeSync(1,JSON.stringify({ok:true,args:a}));
 `;
   await writeFile(s,script);await chmod(s,0o755);
-  const ts=[],api={pluginConfig:{gogBinary:s,publicOrigin:'https://example.test',keyringPassword:randomBytes(16).toString('hex'),allowedAccounts:[A],serviceAccess},registerTool:x=>ts.push(x),registerHttpRoute:x=>api.route=x};
+  const ts=[],api={pluginConfig:{gogBinary:s,publicOrigin:'https://example.test',keyringPassword:randomBytes(16).toString('hex'),allowedAccounts:[A],serviceAccess,downloadRoot:d},registerTool:x=>ts.push(x),registerHttpRoute:x=>api.route=x};
   if (Object.hasOwn(options, 'publicOrigin')) {
     if (options.publicOrigin === undefined) delete api.pluginConfig.publicOrigin;
     else api.pluginConfig.publicOrigin = options.publicOrigin;
@@ -70,7 +70,7 @@ else fs.writeSync(1,JSON.stringify({ok:true,args:a}));
 }
 async function av(f){try{return (await readFile(f.l,'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse)}catch(e){if(e?.code==='ENOENT')return [];throw e}}
 async function rq(r,u,m='GET'){let o={};const z={writeHead:(s,h)=>Object.assign(o,{status:s,headers:h}),end:b=>o.body=b};return {ret:await r.handler({method:m,url:u},z),...o}}
-const names=['google_workspace_oauth_start','google_workspace_auth_status','google_workspace_gmail_search','google_workspace_gmail_send','google_workspace_gmail_draft_create','google_workspace_calendar_events','google_workspace_drive_search','google_workspace_sheets_get','google_workspace_docs_get','google_workspace_contacts_search','google_workspace_people_search','google_workspace_tasks_list','google_workspace_meet_get','google_workspace_drive_activity_query','google_workspace_chat_list_spaces','google_workspace_chat_list_messages','google_workspace_chat_list_thread_messages'];
+const names=['google_workspace_oauth_start','google_workspace_auth_status','google_workspace_gmail_search','google_workspace_gmail_send','google_workspace_gmail_draft_create','google_workspace_calendar_events','google_workspace_drive_search','google_workspace_drive_download','google_workspace_sheets_get','google_workspace_docs_get','google_workspace_contacts_search','google_workspace_people_search','google_workspace_tasks_list','google_workspace_meet_get','google_workspace_drive_activity_query','google_workspace_chat_list_spaces','google_workspace_chat_list_messages','google_workspace_chat_list_thread_messages'];
 const additionalPairs = {
   forms: { read: ['forms_get'], write: ['forms_create', 'forms_update'] },
   slides: { read: ['slides_get'], write: ['slides_create', 'slides_add_blank_slide'] },
