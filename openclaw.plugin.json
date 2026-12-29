@@ -2,7 +2,7 @@
   "id": "google-workspace",
   "name": "Google Workspace",
   "description": "Account-scoped Google Workspace reads and explicitly opt-in, least-privilege writes through gog; external sends retain preview and confirmation safeguards.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "activation": {
     "onStartup": true
   },
@@ -385,6 +385,11 @@
         "pattern": "^/[^\\u0000]*$",
         "description": "Optional absolute root for Drive downloads. Omitted disables local Drive downloads."
       },
+      "gmailAttachmentDownloadRoot": {
+        "type": "string",
+        "pattern": "^/[^\\u0000]*$",
+        "description": "Optional separate absolute private root for Gmail attachment downloads. Omitted disables local Gmail attachment downloads."
+      },
       "keyringPassword": {
         "description": "Passphrase for the encrypted gog file keyring. Author as an OpenClaw SecretRef. OpenClaw prepares a string for the plugin at runtime.",
         "anyOf": [
@@ -446,6 +451,7 @@
       "google_workspace_gmail_search",
       "google_workspace_gmail_send",
       "google_workspace_gmail_draft_create",
+      "google_workspace_gmail_attachment_download",
       "google_workspace_calendar_events",
       "google_workspace_drive_search",
       "google_workspace_drive_download",

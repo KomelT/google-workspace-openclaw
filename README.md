@@ -131,6 +131,31 @@ For an exact local inventory by service and mode, run `npm run build` then `node
 
 All registered read calls use `--readonly`, including when the same service is in `write` mode. Write tools are unavailable in `read` and `off`. Google Chat sends use user OAuth only. Existing `write` settings may expose new tools on upgrade; review the policy before installing a newer version.
 
+### Gmail attachment downloads (0.6.1)
+
+`google_workspace_gmail_attachment_download` is available only when Gmail is
+`read` or `write` and the administrator explicitly sets the separate absolute
+`gmailAttachmentDownloadRoot`. It never accepts a caller-selected path, does
+not use Drive's `downloadRoot`, and returns a private local path and byte count,
+not base64. It verifies the exact attachment belongs to the exact message using
+`gog gmail get <messageId> --format=full`, then downloads with
+`gog gmail attachment <messageId> <attachmentId> --out=...`,
+`--readonly`, and `--no-input`.
+
+The tool requires an absolute configured `gogBinary` and Linux util-linux
+`prlimit`, applies a conservative 25 MiB file limit plus a 1.5 GiB address-space
+limit to both metadata and download subprocesses, stages under a canonical
+private `mkdtemp` directory, sanitizes the provider filename, prevents
+overwrites, checks the final size exactly, and removes failed staging. This
+limit accounts for the plugin runner and gog v0.48.2 buffering JSON/base64
+before writing. gog v0.48.2
+has no raw-byte size preflight, so authoritative `body.size` metadata is
+required; there is no independent raw-byte preflight before Gmail transfer.
+References: locally installed `gog` v0.48.2 `gmail attachment --help` and
+`gmail get --help`; [`gmail_get.go`](https://raw.githubusercontent.com/openclaw/gogcli/v0.48.2/internal/cmd/gmail_get.go),
+[`gmail_attachment.go`](https://raw.githubusercontent.com/openclaw/gogcli/v0.48.2/internal/cmd/gmail_attachment.go),
+and the [v0.48.2 release](https://github.com/openclaw/gogcli/releases/tag/v0.48.2).
+
 ## First-time setup and changing access later
 
 When you first ask to use or connect Google Workspace and access has not been set up, the agent guides you through choosing the services and their modes. You can also ask to change them later, for example: “Set Gmail and Chat to read/write and leave everything else as it is,” or “Set Chat back to read-only.” The agent should show the exact changes before asking for confirmation. It should not prompt again on every conversation, or turn on writes just because a write tool is missing.

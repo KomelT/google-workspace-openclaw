@@ -39,6 +39,7 @@
   "maxOutputBytes": 500000,
   "attachmentRoots": [],
   "downloadRoot": "/var/lib/openclaw/google-workspace-downloads",
+  "gmailAttachmentDownloadRoot": "/var/lib/openclaw/google-workspace-gmail-attachments",
   "keyringPassword": {
     "source": "env",
     "provider": "default",

@@ -9,3 +9,5 @@ The host must protect GOG_KEYRING_PASSWORD, Gateway auth, and filesystem/home. G
 In gog v0.48.2, a Chat reply can fall back to a new thread when the specified thread is unavailable. The plugin validates the space and thread identifiers, but does not guarantee thread-only delivery.
 
 Drive downloads create local copies of shared-account data. Keep `downloadRoot` on administrator-controlled storage, inaccessible to other host users and outside any public static-file or attachment-serving root. Per-request limits do not bound accumulated successful downloads or total concurrent use; configure a filesystem quota and an appropriate retention policy before enabling downloads. The plugin does not share or deliver saved copies.
+
+Gmail attachment downloads require a separate administrator-configured `gmailAttachmentDownloadRoot`. Treat saved files as untrusted input. Saving an attachment locally does not authorize opening it in an unsafe application, importing it, forwarding it, or making it available over HTTP. Keep the root private and set storage quotas and retention independently of Drive.

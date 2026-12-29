@@ -12,6 +12,7 @@ import { getPreparedPluginSecretInput } from 'openclaw/plugin-sdk/secret-input-r
 import { registerExtendedServiceTools } from './extended-service-tools.js';
 import { validateServiceAccess, type ServiceAccess } from './service-access.js';
 import { downloadDriveSelection } from './drive-selection.js';
+import { downloadGmailAttachment } from './gmail-attachment.js';
 
 export const CALLBACK_PATH = '/plugins/google-workspace/oauth/callback';
 export const TTL_MS = 10 * 60_000;
@@ -32,10 +33,12 @@ export type Config = {
   attachmentRoots?: string[];
   /** Absolute root for the opt-in Drive download tool. */
   downloadRoot?: string;
+  /** Separate administrator opt-in root for Gmail attachment downloads. */
+  gmailAttachmentDownloadRoot?: string;
 };
 const CONFIG_KEYS = new Set<keyof Config>([
   'gogBinary', 'gogHome', 'oauthClient', 'keyringPassword', 'publicOrigin',
-  'allowedAccounts', 'serviceAccess', 'timeoutMs', 'maxOutputBytes', 'attachmentRoots', 'downloadRoot',
+  'allowedAccounts', 'serviceAccess', 'timeoutMs', 'maxOutputBytes', 'attachmentRoots', 'downloadRoot', 'gmailAttachmentDownloadRoot',
 ]);
 type AuthRequest = {
   readonly bin: string;
@@ -72,6 +75,11 @@ function validateSetupConfig(c: Config) {
       (typeof c.downloadRoot !== 'string' || !c.downloadRoot || !path.isAbsolute(c.downloadRoot) || c.downloadRoot.includes('\0'))) {
     throw new Error('downloadRoot must be an absolute path without NUL');
   }
+  if (c.gmailAttachmentDownloadRoot !== undefined &&
+      (typeof c.gmailAttachmentDownloadRoot !== 'string' || !c.gmailAttachmentDownloadRoot ||
+       !path.isAbsolute(c.gmailAttachmentDownloadRoot) || c.gmailAttachmentDownloadRoot.includes('\0'))) {
+    throw new Error('gmailAttachmentDownloadRoot must be an absolute path without NUL');
+  }
   return {
     ...c,
     oauthClient: c.oauthClient?.trim() ?? 'default',
@@ -80,6 +88,7 @@ function validateSetupConfig(c: Config) {
     maxOutputBytes: Math.max(1024, Math.min(2000000, c.maxOutputBytes ?? 500000)),
     attachmentRoots: [...(c.attachmentRoots ?? [])],
     ...(c.downloadRoot === undefined ? {} : { downloadRoot: c.downloadRoot }),
+    ...(c.gmailAttachmentDownloadRoot === undefined ? {} : { gmailAttachmentDownloadRoot: c.gmailAttachmentDownloadRoot }),
   };
 }
 export function validate(c: Config = {}) {
@@ -119,6 +128,7 @@ const CREDENTIAL_ENV_OVERRIDES = new Set([
   'GOG_ACCESS_TOKEN', 'GOG_ACCOUNT', 'GOG_CLIENT', 'GOG_AUTH_MODE', 'GOOGLE_APPLICATION_CREDENTIALS',
   'GOG_HOME', 'GOG_CONFIG_DIR', 'GOG_DATA_DIR', 'GOG_STATE_DIR', 'GOG_CACHE_DIR',
   'GOG_KEYRING_BACKEND', 'GOG_KEYRING_SERVICE_NAME', 'GOG_KEYRING_NEW_PASSWORD', 'GOG_KEYRING_PASSWORD',
+  'GOG_GMAIL_USE_INDEXED_ATTACHMENT_IDS',
 ]);
 
 function gogEnvironment(home: string | undefined, keyringPassword?: string): NodeJS.ProcessEnv {
@@ -621,6 +631,34 @@ const entry = definePluginEntry({
     registerChatExtraTools(cfg.serviceAccess, account, call, tool);
     registerCoreExtraTools(cfg.serviceAccess, account, call, tool);
     registerSpecialistExtraTools(cfg.serviceAccess, account, call, tool);
+    if (enabled('gmail') && cfg.gmailAttachmentDownloadRoot) {
+      tool('google_workspace_gmail_attachment_download', schema({
+        account:{type:'string'}, messageId:{type:'string',minLength:1,maxLength:256},
+        attachmentId:{type:'string',minLength:1,maxLength:4096},
+      }, ['account','messageId','attachmentId']), async p => {
+        const selected = account(p.account);
+        return downloadGmailAttachment({
+          account: selected,
+          messageId: writeValue(p.messageId, 'messageId', 256),
+          attachmentId: writeValue(p.attachmentId, 'attachmentId', 4096),
+          downloadRoot: cfg.gmailAttachmentDownloadRoot!,
+          readMessage: async (messageId, a, signal) => {
+            if (!path.isAbsolute(bin)) throw new Error('Gmail attachment downloads require an absolute configured gogBinary for prlimit enforcement');
+            const prlimit = await fs.access('/usr/bin/prlimit').then(() => '/usr/bin/prlimit', () => fs.access('/bin/prlimit').then(() => '/bin/prlimit', () => undefined));
+            if (!prlimit) throw new Error('Gmail attachment downloads require Linux util-linux prlimit');
+            return parseResult(await run(prlimit, ['--as=1610612736:1610612736', '--', bin, '--client', cfg.oauthClient,
+              'gmail','get',messageId,'--format=full','--account='+a,'--wrap-untrusted','--readonly','--json','--no-input'],
+              { ...cfg, gogHome: home }, signal));
+          },
+          download: async (args, signal, limit) => {
+            if (!path.isAbsolute(bin)) throw new Error('Gmail attachment downloads require an absolute configured gogBinary for prlimit enforcement');
+            const prlimit = await fs.access('/usr/bin/prlimit').then(() => '/usr/bin/prlimit', () => fs.access('/bin/prlimit').then(() => '/bin/prlimit', () => undefined));
+            if (!prlimit) throw new Error('Gmail attachment downloads require Linux util-linux prlimit');
+            return run(prlimit, [`--as=1610612736:1610612736`, `--fsize=${limit}:${limit}`, '--', bin, '--client', cfg.oauthClient, ...args], { ...cfg, gogHome: home }, signal);
+          },
+        });
+      }, 'Download exactly one attachment belonging to the exact Gmail message into the separately administrator-configured private local root. Read-only; no base64 is returned.');
+    }
     registerGogReadiness(api, cfg, account);
   },
 });

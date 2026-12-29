@@ -12,6 +12,7 @@ function toolsFor(serviceAccess) {
       allowedAccounts: ['inventory@example.invalid'],
       serviceAccess,
       downloadRoot: '/var/tmp/google-workspace-tool-inventory',
+      gmailAttachmentDownloadRoot: '/var/tmp/google-workspace-gmail-attachment-inventory',
     },
     registerTool: tool => names.push(tool.name),
     registerHttpRoute() {},
