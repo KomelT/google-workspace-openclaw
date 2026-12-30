@@ -2,9 +2,10 @@ export declare const MAX_GMAIL_ATTACHMENT_BYTES: number;
 export type GmailAttachmentOptions = {
     account: string;
     messageId: string;
-    attachmentId: string;
+    attachmentId?: string;
+    attachmentIndex?: number;
     downloadRoot: string;
-    readMessage: (messageId: string, account: string, signal?: AbortSignal) => Promise<unknown>;
+    readMessage: (messageId: string, account: string, signal?: AbortSignal, indexed?: boolean) => Promise<unknown>;
     download: (args: string[], signal: AbortSignal | undefined, limitBytes: number) => Promise<{
         code: number | null;
         timedOut: boolean;

@@ -635,19 +635,25 @@ const entry = definePluginEntry({
       tool('google_workspace_gmail_attachment_download', schema({
         account:{type:'string'}, messageId:{type:'string',minLength:1,maxLength:256},
         attachmentId:{type:'string',minLength:1,maxLength:4096},
-      }, ['account','messageId','attachmentId']), async p => {
+        attachmentIndex:{type:'integer',minimum:0,maximum:999999},
+      }, ['account','messageId']), async p => {
+        if ((p.attachmentId === undefined) === (p.attachmentIndex === undefined)) {
+          throw new Error('provide exactly one of attachmentIndex or attachmentId');
+        }
         const selected = account(p.account);
         return downloadGmailAttachment({
           account: selected,
           messageId: writeValue(p.messageId, 'messageId', 256),
-          attachmentId: writeValue(p.attachmentId, 'attachmentId', 4096),
+          ...(p.attachmentIndex === undefined
+            ? { attachmentId: writeValue(p.attachmentId, 'attachmentId', 4096) }
+            : { attachmentIndex: p.attachmentIndex as number }),
           downloadRoot: cfg.gmailAttachmentDownloadRoot!,
-          readMessage: async (messageId, a, signal) => {
+          readMessage: async (messageId, a, signal, indexed) => {
             if (!path.isAbsolute(bin)) throw new Error('Gmail attachment downloads require an absolute configured gogBinary for prlimit enforcement');
             const prlimit = await fs.access('/usr/bin/prlimit').then(() => '/usr/bin/prlimit', () => fs.access('/bin/prlimit').then(() => '/bin/prlimit', () => undefined));
             if (!prlimit) throw new Error('Gmail attachment downloads require Linux util-linux prlimit');
             return parseResult(await run(prlimit, ['--as=1610612736:1610612736', '--', bin, '--client', cfg.oauthClient,
-              'gmail','get',messageId,'--format=full','--account='+a,'--wrap-untrusted','--readonly','--json','--no-input'],
+              'gmail','get',messageId,'--format=full', ...(indexed ? ['--use-indexed-attachment-ids'] : []), '--account='+a,'--wrap-untrusted','--readonly','--json','--no-input'],
               { ...cfg, gogHome: home }, signal));
           },
           download: async (args, signal, limit) => {

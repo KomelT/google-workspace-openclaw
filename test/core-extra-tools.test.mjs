@@ -21,7 +21,7 @@ test('extra exact reads build representative safe argv', async () => {
   await tools.get('google_workspace_gmail_message_get').execute({ account: 'a@example.com', messageId: 'msg-1' });
   assert.deepEqual(calls[0], [
     'gmail', 'get', 'msg-1', '--account=a@example.com',
-    '--wrap-untrusted', '--readonly', '--json', '--no-input',
+     '--wrap-untrusted', '--readonly', '--json', '--no-input', '--use-indexed-attachment-ids',
   ]);
   await tools.get('google_workspace_calendar_event_get').execute({
     account: 'a@example.com', calendarId: 'primary', eventId: 'event-1',

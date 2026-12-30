@@ -131,14 +131,21 @@ For an exact local inventory by service and mode, run `npm run build` then `node
 
 All registered read calls use `--readonly`, including when the same service is in `write` mode. Write tools are unavailable in `read` and `off`. Google Chat sends use user OAuth only. Existing `write` settings may expose new tools on upgrade; review the policy before installing a newer version.
 
-### Gmail attachment downloads (0.6.1)
+### Gmail attachment downloads (0.6.2)
 
 `google_workspace_gmail_attachment_download` is available only when Gmail is
 `read` or `write` and the administrator explicitly sets the separate absolute
 `gmailAttachmentDownloadRoot`. It never accepts a caller-selected path, does
 not use Drive's `downloadRoot`, and returns a private local path and byte count,
-not base64. It verifies the exact attachment belongs to the exact message using
-`gog gmail get <messageId> --format=full`, then downloads with
+not base64. It requests gog's stable indexed attachment schema using
+`gog gmail get <messageId> --format=full --use-indexed-attachment-ids`.
+The returned `attachments[]` entries contain numeric `attachmentIndex`,
+`filename`, `mimeType`, and authoritative numeric `size`; callers pass the
+index as `attachmentIndex` (for example `1`). The legacy `attachmentId` input
+remains accepted for compatibility. The same index is passed to the download command with
+`--use-indexed-attachment-ids`. Opaque IDs remain accepted for compatibility,
+but gog documents that they can change between API responses. It verifies the
+exact attachment belongs to the exact message, then downloads with
 `gog gmail attachment <messageId> <attachmentId> --out=...`,
 `--readonly`, and `--no-input`.
 
