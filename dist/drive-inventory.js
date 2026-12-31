@@ -70,25 +70,19 @@ function inventoryEnvelope(value) {
     }
     const rows = record[keys[0]];
     const incompletePresent = Object.hasOwn(record, 'incompleteSearch');
-    const completePresent = Object.hasOwn(record, 'complete') || Object.hasOwn(record, 'completed');
-    const incompleteSearch = incompletePresent
-        ? record.incompleteSearch
-        : completePresent
-            ? !(record.complete ?? record.completed)
-            : undefined;
-    if (typeof incompleteSearch !== 'boolean') {
-        throw new Error('Drive inventory response lacks an authoritative incompleteSearch/completion field');
+    const aliases = ['complete', 'completed'].filter(key => Object.hasOwn(record, key));
+    if (aliases.length > 1) {
+        throw new Error('Drive inventory response has ambiguous completion fields');
     }
-    const completeValue = Object.hasOwn(record, 'complete')
-        ? record.complete
-        : Object.hasOwn(record, 'completed')
-            ? record.completed
-            : undefined;
-    if (completeValue !== undefined && typeof completeValue !== 'boolean') {
+    const completeValue = aliases.length ? record[aliases[0]] : undefined;
+    if (aliases.length && typeof completeValue !== 'boolean') {
         throw new Error('Drive inventory response completion field was invalid');
     }
-    if (completeValue === true && incompleteSearch === true) {
-        throw new Error('Drive inventory response has contradictory completion fields');
+    const incompleteSearch = incompletePresent
+        ? record.incompleteSearch
+        : aliases.length ? !completeValue : undefined;
+    if (typeof incompleteSearch !== 'boolean') {
+        throw new Error('Drive inventory response lacks an authoritative incompleteSearch/completion field');
     }
     let nextPageToken = null;
     if (Object.hasOwn(record, 'nextPageToken') && Object.hasOwn(record, 'next_page_token')) {
@@ -106,14 +100,11 @@ function inventoryEnvelope(value) {
     if (completeValue === true && nextPageToken) {
         throw new Error('Drive inventory response marked a paginated page complete');
     }
-    return {
-        files: rows,
-        nextPageToken,
-        incompleteSearch,
-        complete: completeValue === undefined
-            ? !incompleteSearch && !nextPageToken
-            : completeValue && !nextPageToken,
-    };
+    const complete = !incompleteSearch && !nextPageToken;
+    if (completeValue !== undefined && completeValue !== complete) {
+        throw new Error('Drive inventory response has contradictory completion fields');
+    }
+    return { files: rows, nextPageToken, incompleteSearch, complete };
 }
 /**
  * Internal same-plugin Drive inventory adapter.  It intentionally is not
