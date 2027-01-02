@@ -71,7 +71,7 @@ function metadata(value: unknown) {
   if (typeof mimeType !== 'string' || !mimeType.trim()) {
     throw new Error('Drive metadata did not include a MIME type');
   }
-  return { mimeType: boundedText(mimeType, 'Drive metadata MIME type') };
+  return { size: source.size, mimeType: boundedText(mimeType, 'Drive metadata MIME type') };
 }
 
 const throwIfCancelled = (signal?: AbortSignal) => signal?.throwIfAborted();
@@ -133,6 +133,16 @@ export async function downloadDriveFile(options: DriveDownloadOptions) {
   const exportFormat = Object.hasOwn(DRIVE_NATIVE_EXPORTS, mimeType)
     ? DRIVE_NATIVE_EXPORTS[mimeType as keyof typeof DRIVE_NATIVE_EXPORTS]
     : undefined;
+  if (!exportFormat && actual.size != null) {
+    const size = actual.size;
+    if (!(typeof size === 'number' && Number.isInteger(size) && size >= 0) &&
+        !(typeof size === 'string' && /^\d+$/.test(size))) {
+      throw new Error('DRIVE_INVALID_SIZE: refresh Drive metadata; expected a nonnegative byte count');
+    }
+    if (Number(size) > DRIVE_BRIDGE_MAX_BYTES) {
+      throw new Error('DRIVE_FILE_TOO_LARGE: Drive file exceeds the configured output limit; choose a smaller file');
+    }
+  }
   const extension = exportFormat?.extension ?? path.extname(name).toLowerCase();
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'openclaw-drive-'));
   const output = path.join(directory, id + (extension || '.bin'));

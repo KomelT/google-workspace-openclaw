@@ -1,6 +1,6 @@
 {
   "name": "@komelt/google-workspace",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "type": "module",
   "private": true,
   "files": [
@@ -13,6 +13,8 @@
     "THREAT-MODEL.md"
   ],
   "scripts": {
+    "verify": "npm run build && npm test && npm run pack:check",
+    "pack:check": "npm pack --dry-run --ignore-scripts",
     "build": "tsc -p tsconfig.json",
     "test": "node --test test/*.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",

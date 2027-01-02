@@ -2,7 +2,7 @@
   "id": "google-workspace",
   "name": "Google Workspace",
   "description": "Account-scoped Google Workspace reads and explicitly opt-in, least-privilege writes through gog; external sends retain preview and confirmation safeguards.",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "activation": {
     "onStartup": true
   },
